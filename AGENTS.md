@@ -49,8 +49,8 @@ Prefer non-invasive integration patterns:
 - Optional browser-extension-style integration only if the user approves that
   direction later.
 
-The first useful version should focus on exporting one complete book into an
-AI-first file package using an API-driven pipeline.
+The first useful exporter version should focus on exporting one complete book
+into an AI-first file package using an API-driven pipeline.
 
 API-driven means:
 
@@ -92,6 +92,48 @@ Disallowed exporter behavior:
 - Do not run AI/model processing over exported content inside this project.
 - Do not identify concepts, entities, topics, difficulty, intent, or learning
   outcomes from the book text.
+
+## Learning Layer
+
+The learning layer is a separate local application built on top of exported book
+packages. It does not change the exporter boundary: the exporter remains a pure
+export tool and must not perform content recognition.
+
+Allowed learning-layer inputs:
+
+- User-authorized exported book packages from this repository.
+- `manifest.json`.
+- `chunks.jsonl`.
+- Markdown chapter files and copied assets inside the selected export package.
+
+Allowed learning-layer behavior:
+
+- Load a single exported book package.
+- Run local keyword retrieval over `chunks.jsonl`.
+- Send selected chunks, not the full book, to an OpenAI-compatible chat model
+  when the user asks a question.
+- Answer with a book-first policy: book-derived claims need chunk citations, and
+  general model knowledge must be labeled as supplemental.
+- Serve a local Web App and JSON API for learning workflows.
+
+Disallowed learning-layer behavior:
+
+- Do not read or inspect the website source code.
+- Do not use the learning layer to export additional website content.
+- Do not transmit private exported content to a model unless the user has
+  configured the model credentials and initiated the learning request.
+
+Learning command:
+
+```bash
+npm run learn -- --book exports/<book-dir> --port 5179
+```
+
+Repository skill drafts:
+
+- `skills/multi-agent-book-learning` contains the local Codex + Claude Code
+  learning skill draft for book-grounded Q&A, practice tasks, and review over
+  exported packages.
 
 ## Engineering Rules
 

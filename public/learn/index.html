@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI-Native Book Coach</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Book package">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">AI</span>
+          <div>
+            <div class="brand-title">Book Coach</div>
+            <div class="brand-subtitle">Local learning layer</div>
+          </div>
+        </div>
+
+        <section class="panel">
+          <h2>图书包</h2>
+          <div id="book-title" class="book-title">Loading...</div>
+          <dl class="stats">
+            <div>
+              <dt>Chapters</dt>
+              <dd id="chapter-count">-</dd>
+            </div>
+            <div>
+              <dt>Assets</dt>
+              <dd id="asset-count">-</dd>
+            </div>
+            <div>
+              <dt>Chunks</dt>
+              <dd id="chunk-count">-</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="panel chapter-panel">
+          <h2>章节</h2>
+          <div id="chapter-list" class="chapter-list" aria-live="polite"></div>
+        </section>
+      </aside>
+
+      <main class="workspace">
+        <section class="ask-panel">
+          <div class="section-heading">
+            <div>
+              <h1>书内优先问答</h1>
+              <p>基于已导出的 Markdown、manifest 和 chunks.jsonl。</p>
+            </div>
+            <div id="status" class="status">Ready</div>
+          </div>
+
+          <form id="ask-form" class="ask-form">
+            <label for="question">问题</label>
+            <textarea id="question" name="question" rows="5" placeholder="例如：这本书如何描述 agent 的 tool use？"></textarea>
+            <div class="actions">
+              <button type="submit">Ask</button>
+              <button type="button" id="search-button" class="secondary">Search chunks</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="answer-grid">
+          <article class="answer-panel">
+            <h2>回答</h2>
+            <div id="answer" class="answer empty">尚未提问。</div>
+          </article>
+
+          <article class="citation-panel">
+            <h2>引用片段</h2>
+            <div id="citations" class="citations empty">输入问题后显示匹配片段。</div>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
