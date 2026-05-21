@@ -64,8 +64,79 @@ test("serves book summary, chunk search, and mocked ask responses", async () => 
   }
 });
 
+test("serves website library search and recommendation endpoints", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "learn-server-library-"));
+  try {
+    await mkdir(join(dir, "chapters"));
+    await writeFile(
+      join(dir, "manifest.json"),
+      JSON.stringify({
+        book: { identifier: "book-1", title: "Book One" },
+        totals: { chapters: 1, assets: 0, chunks: 1 },
+        chapters: [{ index: 0, id: "ch01", title: "Chapter 1", path: "chapters/000-ch01.md" }],
+        assets: []
+      }),
+      "utf8"
+    );
+    await writeFile(join(dir, "chunks.jsonl"), JSON.stringify({ book_id: "book-1", chapter_id: "ch01", text: "agent tool context" }), "utf8");
+
+    const server = await createLearningServer({
+      bookDir: dir,
+      env: {},
+      fetchImpl: async (url) => {
+        const value = String(url);
+        if (value.includes("/api/v2/search")) {
+          return jsonResponse({
+            results: [
+              {
+                archive_id: "9781098166298",
+                ourn: "urn:orm:book:9781098166298",
+                title: "AI Engineering",
+                description: "<p>Build AI applications.</p>",
+                web_url: "/library/view/ai-engineering/9781098166298/"
+              }
+            ]
+          });
+        }
+        throw new Error(`Unexpected URL ${url}`);
+      }
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+
+    try {
+      const search = await fetchJson(`http://127.0.0.1:${port}/api/library/search?query=ai%20agents&limit=1`);
+      assert.equal(search.results[0].title, "AI Engineering");
+      assert.match(search.results[0].export_command, /export:book/);
+
+      const recommend = await fetchJson(`http://127.0.0.1:${port}/api/library/recommend`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ query: "ai agents", limit: 1 })
+      });
+      assert.equal(recommend.recommended_order[0].title, "AI Engineering");
+      assert.match(recommend.warnings[0], /AI_API_KEY/);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 async function fetchJson(url, options) {
   const response = await fetch(url, options);
   assert.equal(response.status, 200);
   return response.json();
+}
+
+function jsonResponse(value) {
+  return {
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    async json() {
+      return value;
+    }
+  };
 }

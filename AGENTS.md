@@ -135,6 +135,26 @@ Repository skill drafts:
   learning skill draft for book-grounded Q&A, practice tasks, and review over
   exported packages.
 
+## Library Discovery Layer
+
+The library discovery layer is separate from the exporter. It may search the
+running website through browser-visible/public local APIs and summarize search
+metadata for user-initiated discovery.
+
+Allowed discovery-layer inputs:
+
+- Website search results from browser-visible APIs such as `/api/v2/search`.
+- Book metadata fields such as title, authors, publisher, description, topics,
+  ratings, page counts, URLs, covers, and identifiers.
+- Table-of-contents headings fetched from metadata-provided TOC URLs.
+
+Disallowed discovery-layer behavior:
+
+- Do not read website source code.
+- Do not fetch chapter body text for discovery summaries or recommendations.
+- Do not automatically export a search result unless the user explicitly asks.
+- Do not send book body text to a model for search summary or recommendation.
+
 ## Engineering Rules
 
 - Keep this project self-contained.

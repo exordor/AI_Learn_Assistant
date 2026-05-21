@@ -8,6 +8,7 @@ import { askLearningQuestion } from "./engine.js";
 import { loadBookPackage } from "./book-package.js";
 import { createModelConfig, OpenAICompatibleChatClient } from "./model-client.js";
 import { searchChunks } from "./search.js";
+import { parseLibraryArgs, runLibraryCommand } from "../library/commands.js";
 
 const PUBLIC_DIR = fileURLToPath(new URL("../../public/learn/", import.meta.url));
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -75,6 +76,33 @@ export async function createLearningServer({ bookDir, chatClient, env = process.
           chatClient: activeChatClient,
           limit: parsePositiveInteger(body.limit, 6)
         });
+        sendJson(response, 200, result);
+        return;
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/library/search") {
+        const query = url.searchParams.get("query") || "";
+        const limit = url.searchParams.get("limit") || "10";
+        const withToc = truthy(url.searchParams.get("with_toc"));
+        const result = await runLibraryCommand(
+          parseLibraryArgs(["search", "--query", query, "--limit", limit, ...(withToc ? ["--with-toc"] : [])]),
+          { fetchImpl, env }
+        );
+        sendJson(response, 200, result);
+        return;
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/library/recommend") {
+        const body = await readJsonBody(request);
+        const args = [
+          "recommend",
+          "--query",
+          body.query || "",
+          "--limit",
+          String(body.limit || 10),
+          ...(body.with_toc ? ["--with-toc"] : [])
+        ];
+        const result = await runLibraryCommand(parseLibraryArgs(args), { fetchImpl, env });
         sendJson(response, 200, result);
         return;
       }
@@ -187,4 +215,8 @@ function resolveInside(rootDir, relativePath) {
 
 function getContentType(filePath) {
   return CONTENT_TYPES[extname(filePath).toLowerCase()] || "application/octet-stream";
+}
+
+function truthy(value) {
+  return value === "1" || value === "true" || value === "yes";
 }
