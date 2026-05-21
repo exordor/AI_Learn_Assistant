@@ -175,7 +175,8 @@ h2 {
   padding: 24px;
 }
 
-.ask-panel {
+.ask-panel,
+.library-panel {
   padding: 20px;
 }
 
@@ -211,15 +212,26 @@ h2 {
   color: var(--danger);
 }
 
-.ask-form {
+.ask-form,
+.library-form {
   display: grid;
   gap: 10px;
 }
 
-.ask-form label {
+.ask-form label,
+.library-form label {
   color: var(--muted);
   font-size: 13px;
   font-weight: 650;
+}
+
+input[type="search"] {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  min-height: 40px;
+  padding: 0 12px;
+  width: 100%;
 }
 
 textarea {
@@ -235,6 +247,20 @@ textarea {
 textarea:focus {
   border-color: var(--accent);
   outline: 2px solid #cfe7e2;
+}
+
+.search-row {
+  align-items: center;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.check-row {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 .actions {
@@ -293,6 +319,65 @@ button.secondary {
 .citations {
   display: grid;
   gap: 12px;
+}
+
+.library-results {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.library-summary,
+.library-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.library-summary {
+  background: var(--surface-soft);
+}
+
+.library-summary p,
+.library-summary ol {
+  margin: 0 0 8px;
+}
+
+.library-summary .warning {
+  color: var(--danger);
+}
+
+.library-card h3 {
+  font-size: 15px;
+  line-height: 1.35;
+  margin: 0 0 6px;
+}
+
+.library-card a {
+  color: var(--accent-strong);
+}
+
+.library-card p {
+  color: #2f3742;
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 8px 0;
+}
+
+.library-card code {
+  background: var(--code-bg);
+  border-radius: 6px;
+  display: block;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  padding: 8px;
+}
+
+.toc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: 8px;
 }
 
 .citation {
@@ -371,7 +456,8 @@ button.secondary {
   }
 
   .section-heading,
-  .actions {
+  .actions,
+  .search-row {
     align-items: stretch;
     flex-direction: column;
     grid-template-columns: 1fr;

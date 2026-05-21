@@ -62,6 +62,32 @@
           </form>
         </section>
 
+        <section class="library-panel">
+          <div class="section-heading compact">
+            <div>
+              <h2>Search Website Books</h2>
+              <p>Search the local website library and get a practical reading order.</p>
+            </div>
+          </div>
+
+          <form id="library-form" class="library-form">
+            <label for="library-query">Search query</label>
+            <div class="search-row">
+              <input id="library-query" name="library-query" type="search" placeholder="ai agents" />
+              <label class="check-row">
+                <input id="library-toc" type="checkbox" />
+                TOC
+              </label>
+            </div>
+            <div class="actions">
+              <button type="submit">Search books</button>
+              <button type="button" id="recommend-button" class="secondary">Recommend order</button>
+            </div>
+          </form>
+
+          <div id="library-results" class="library-results empty">Search website books to compare candidates.</div>
+        </section>
+
         <section class="answer-grid">
           <article class="answer-panel">
             <h2>回答</h2>

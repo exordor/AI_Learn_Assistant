@@ -11,6 +11,11 @@ const elements = {
   chapterList: document.querySelector("#chapter-list"),
   chunkCount: document.querySelector("#chunk-count"),
   citations: document.querySelector("#citations"),
+  libraryForm: document.querySelector("#library-form"),
+  libraryQuery: document.querySelector("#library-query"),
+  libraryResults: document.querySelector("#library-results"),
+  libraryToc: document.querySelector("#library-toc"),
+  recommendButton: document.querySelector("#recommend-button"),
   question: document.querySelector("#question"),
   searchButton: document.querySelector("#search-button"),
   status: document.querySelector("#status"),
@@ -24,6 +29,15 @@ elements.askForm.addEventListener("submit", async (event) => {
 
 elements.searchButton.addEventListener("click", async () => {
   await searchOnly();
+});
+
+elements.libraryForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await searchLibrary(false);
+});
+
+elements.recommendButton.addEventListener("click", async () => {
+  await searchLibrary(true);
 });
 
 loadBook().catch((error) => showError(error.message));
@@ -82,6 +96,34 @@ async function searchOnly() {
     elements.answer.textContent = "已完成关键词检索。点击 Ask 可将这些片段作为模型上下文。";
     elements.answer.classList.remove("empty");
     renderCitations(result.results || []);
+    setStatus("Ready");
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function searchLibrary(recommend) {
+  const query = elements.libraryQuery.value.trim();
+  if (!query) {
+    showError("请输入网站图书搜索词。");
+    return;
+  }
+
+  setBusy(true, recommend ? "Recommending" : "Searching books");
+  clearError();
+
+  try {
+    const withToc = elements.libraryToc.checked;
+    const result = recommend
+      ? await fetchJson("/api/library/recommend", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ query, limit: 8, with_toc: withToc })
+        })
+      : await fetchJson(`/api/library/search?query=${encodeURIComponent(query)}&limit=8&with_toc=${withToc ? 1 : 0}`);
+    renderLibraryResults(result);
     setStatus("Ready");
   } catch (error) {
     showError(error.message);
@@ -161,6 +203,88 @@ function renderCitations(citations) {
     }
 
     elements.citations.append(item);
+  }
+}
+
+function renderLibraryResults(result) {
+  elements.libraryResults.replaceChildren();
+
+  if (!result.results || result.results.length === 0) {
+    elements.libraryResults.textContent = "没有找到网站图书。";
+    elements.libraryResults.classList.add("empty");
+    return;
+  }
+
+  elements.libraryResults.classList.remove("empty");
+
+  if (result.rule_summary || result.ai_summary || result.recommended_order?.length) {
+    const summary = document.createElement("section");
+    summary.className = "library-summary";
+    if (result.rule_summary) {
+      const rule = document.createElement("p");
+      rule.textContent = result.rule_summary;
+      summary.append(rule);
+    }
+    if (result.ai_summary) {
+      const ai = document.createElement("p");
+      ai.textContent = result.ai_summary;
+      summary.append(ai);
+    }
+    if (result.recommended_order?.length) {
+      const list = document.createElement("ol");
+      for (const item of result.recommended_order) {
+        const li = document.createElement("li");
+        li.textContent = `${item.title} - ${item.reason}`;
+        list.append(li);
+      }
+      summary.append(list);
+    }
+    if (result.warnings?.length) {
+      const warning = document.createElement("p");
+      warning.className = "warning";
+      warning.textContent = result.warnings.join(" ");
+      summary.append(warning);
+    }
+    elements.libraryResults.append(summary);
+  }
+
+  for (const book of result.results) {
+    const card = document.createElement("article");
+    card.className = "library-card";
+
+    const title = document.createElement("h3");
+    const link = document.createElement("a");
+    link.href = book.absolute_web_url || book.web_url || "#";
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    link.textContent = book.title || "Untitled";
+    title.append(link);
+
+    const meta = document.createElement("div");
+    meta.className = "citation-meta";
+    meta.textContent = [
+      book.authors?.length ? book.authors.join(", ") : "",
+      book.publishers?.length ? book.publishers.join(", ") : "",
+      book.issued ? book.issued.slice(0, 10) : "",
+      book.page_count ? `${book.page_count} pages` : ""
+    ].filter(Boolean).join(" · ");
+
+    const desc = document.createElement("p");
+    desc.textContent = book.description || "No description.";
+
+    const command = document.createElement("code");
+    command.textContent = book.export_command || "";
+
+    card.append(title, meta, desc, command);
+
+    if (book.toc_headings?.length) {
+      const toc = document.createElement("div");
+      toc.className = "toc";
+      toc.textContent = `TOC: ${book.toc_headings.slice(0, 8).join(" / ")}`;
+      card.append(toc);
+    }
+
+    elements.libraryResults.append(card);
   }
 }
 
