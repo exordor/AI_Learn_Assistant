@@ -126,7 +126,7 @@ Disallowed learning-layer behavior:
 Learning command:
 
 ```bash
-npm run learn -- --book exports/<book-dir> --port 5179
+npm run learn -- --book <book-dir> --export-dir ~/Documents/AI_Learn_Assistant/exports --port 5179
 ```
 
 Repository skill drafts:

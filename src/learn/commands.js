@@ -1,13 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { resolveDefaultBookDir, resolveExportDir } from "../export-storage.js";
 import { buildClaudeCommand, runClaudeCode } from "./agent-runner.js";
 import { assessEvidence } from "./evidence.js";
 import { loadBookPackage } from "./book-package.js";
 import { buildLearningPrompt } from "./prompt-templates.js";
 import { searchChunks } from "./search.js";
 
-export const DEFAULT_BOOK_DIR = "exports/9781098176495-building-applications-with-ai-agents";
+export const DEFAULT_BOOK_DIR = resolveDefaultBookDir(resolveExportDir());
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 5179;
 export const DEFAULT_MODEL = "glm-5v-turbo";
@@ -139,6 +140,8 @@ function parseOptions(args) {
       options.dryRun = true;
     } else if (arg === "--book") {
       options.book = args[++index];
+    } else if (arg === "--export-dir") {
+      options.exportDir = args[++index];
     } else if (arg === "--host") {
       options.host = args[++index];
     } else if (arg === "--port") {

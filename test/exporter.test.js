@@ -138,3 +138,76 @@ test("downloads image assets and rewrites markdown image references", async () =
     await rm(outRoot, { recursive: true, force: true });
   }
 });
+
+test("resume preserves existing asset manifest entries", async () => {
+  const outRoot = await mkdtemp(join(tmpdir(), "book-export-resume-assets-"));
+  const imageBytes = Buffer.from("fake-png");
+  const client = {
+    async getBookMetadata() {
+      return {
+        identifier: "9781098176495",
+        isbn: "9781098176495",
+        ourn: "urn:orm:book:9781098176495",
+        title: "Synthetic Book",
+        table_of_contents: "http://local/toc",
+        chapters: "http://local/chapters"
+      };
+    },
+    async getTableOfContents() {
+      return [];
+    },
+    async getChapters() {
+      return [
+        {
+          reference_id: "ch01",
+          title: "Chapter 1",
+          url: "/library/view/book/9781098176495/ch01.html",
+          content_url: "http://local/files/ch01.html",
+          indexed_position: 1
+        }
+      ];
+    },
+    async getText() {
+      return '<h1>Chapter 1</h1><p><img src="assets/diagram.png" alt="Diagram"></p>';
+    },
+    async getBytes() {
+      return {
+        bytes: imageBytes,
+        contentType: "image/png"
+      };
+    }
+  };
+
+  try {
+    const first = await exportBook({
+      bookUrl: "http://127.0.0.1:8081/library/view/building-applications-with/9781098176495/",
+      outDir: outRoot,
+      client,
+      chunkMaxChars: 1000
+    });
+
+    const resumed = await exportBook({
+      bookUrl: "http://127.0.0.1:8081/library/view/building-applications-with/9781098176495/",
+      outDir: outRoot,
+      client: {
+        ...client,
+        async getText() {
+          throw new Error("resume should reuse existing chapter markdown");
+        },
+        async getBytes() {
+          throw new Error("resume should reuse existing assets");
+        }
+      },
+      chunkMaxChars: 1000,
+      resume: true
+    });
+
+    assert.equal(resumed.exportDir, first.exportDir);
+    const manifest = JSON.parse(await readFile(join(resumed.exportDir, "manifest.json"), "utf8"));
+    assert.equal(manifest.assets.length, 1);
+    assert.equal(manifest.assets[0].path, "assets/diagram.png");
+    assert.equal(manifest.totals.assets, 1);
+  } finally {
+    await rm(outRoot, { recursive: true, force: true });
+  }
+});

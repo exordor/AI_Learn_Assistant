@@ -4,6 +4,8 @@ import http from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { exportBook } from "../exporter.js";
+import { migrateLegacyExports, resolveDefaultBookDir, resolveExportDir } from "../export-storage.js";
 import { askLearningQuestion } from "./engine.js";
 import { loadBookPackage } from "./book-package.js";
 import { createModelConfig, OpenAICompatibleChatClient } from "./model-client.js";
@@ -26,28 +28,31 @@ const CONTENT_TYPES = {
   ".svg": "image/svg+xml"
 };
 
-export async function createLearningServer({ bookDir, chatClient, env = process.env, fetchImpl = globalThis.fetch } = {}) {
-  if (!bookDir) throw new Error("bookDir is required");
+export async function createLearningServer({
+  bookDir,
+  exportDir,
+  legacyExportDir = "exports",
+  chatClient,
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  exportBookImpl = exportBook
+} = {}) {
+  const resolvedExportDir = resolveExportDir({ cliExportDir: exportDir, env });
+  const migration = await migrateLegacyExports({
+    legacyDir: legacyExportDir,
+    exportDir: resolvedExportDir
+  });
+  const initialBookDir = bookDir || resolveDefaultBookDir(resolvedExportDir);
 
-  const bookPackage = await loadBookPackage(bookDir);
+  let activeBookPackage = await loadBookPackage(initialBookDir);
+  let exportInProgress = false;
 
   return http.createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://127.0.0.1");
 
       if (request.method === "GET" && url.pathname === "/api/book") {
-        sendJson(response, 200, {
-          book: bookPackage.book,
-          summary: bookPackage.summary,
-          outputs: bookPackage.manifest.outputs || {},
-          chapters: bookPackage.chapters.map((chapter) => ({
-            index: chapter.index,
-            id: chapter.id,
-            title: chapter.title,
-            path: chapter.path,
-            url: chapter.url
-          }))
-        });
+        sendJson(response, 200, serializeBookPackage(activeBookPackage, resolvedExportDir, migration));
         return;
       }
 
@@ -56,7 +61,7 @@ export async function createLearningServer({ bookDir, chatClient, env = process.
         const limit = parsePositiveInteger(url.searchParams.get("limit"), 8);
         sendJson(response, 200, {
           query,
-          results: searchChunks(bookPackage.chunks, query, { limit })
+          results: searchChunks(activeBookPackage.chunks, query, { limit })
         });
         return;
       }
@@ -71,7 +76,7 @@ export async function createLearningServer({ bookDir, chatClient, env = process.
             fetchImpl
           });
         const result = await askLearningQuestion({
-          bookPackage,
+          bookPackage: activeBookPackage,
           question,
           chatClient: activeChatClient,
           limit: parsePositiveInteger(body.limit, 6)
@@ -107,13 +112,44 @@ export async function createLearningServer({ bookDir, chatClient, env = process.
         return;
       }
 
+      if (request.method === "POST" && url.pathname === "/api/library/export") {
+        if (exportInProgress) {
+          throw withStatus(new Error("A library export is already running."), 409);
+        }
+        const body = await readJsonBody(request);
+        const bookUrl = validateExportUrl(body.url);
+
+        exportInProgress = true;
+        try {
+          const exportResult = await exportBookImpl({
+            bookUrl,
+            outDir: resolvedExportDir,
+            chunkMaxChars: 3500,
+            resume: true
+          });
+          activeBookPackage = await loadBookPackage(exportResult.exportDir);
+          sendJson(response, 200, {
+            exportDir: exportResult.exportDir,
+            manifestPath: exportResult.manifestPath,
+            chapterCount: exportResult.chapterCount,
+            chunkCount: exportResult.chunkCount,
+            loadedBook: activeBookPackage.book,
+            summary: activeBookPackage.summary,
+            storage: buildStorage(activeBookPackage, resolvedExportDir, migration)
+          });
+        } finally {
+          exportInProgress = false;
+        }
+        return;
+      }
+
       if (request.method === "GET" && url.pathname.startsWith("/chapters/")) {
-        await serveBookFile(response, bookPackage.bookDir, url.pathname);
+        await serveBookFile(response, activeBookPackage.bookDir, url.pathname);
         return;
       }
 
       if (request.method === "GET" && url.pathname.startsWith("/assets/")) {
-        await serveBookFile(response, bookPackage.bookDir, url.pathname);
+        await serveBookFile(response, activeBookPackage.bookDir, url.pathname);
         return;
       }
 
@@ -129,6 +165,53 @@ export async function createLearningServer({ bookDir, chatClient, env = process.
       });
     }
   });
+}
+
+function serializeBookPackage(bookPackage, exportDir, migration) {
+  return {
+    book: bookPackage.book,
+    summary: bookPackage.summary,
+    storage: buildStorage(bookPackage, exportDir, migration),
+    outputs: bookPackage.manifest.outputs || {},
+    chapters: bookPackage.chapters.map((chapter) => ({
+      index: chapter.index,
+      id: chapter.id,
+      title: chapter.title,
+      path: chapter.path,
+      url: chapter.url
+    }))
+  };
+}
+
+function buildStorage(bookPackage, exportDir, migration) {
+  return {
+    bookDir: bookPackage.bookDir,
+    exportDir,
+    migration: {
+      sourceDir: migration.sourceDir,
+      targetDir: migration.targetDir,
+      copied: migration.copied,
+      skipped: migration.skipped,
+      warnings: migration.warnings
+    }
+  };
+}
+
+function validateExportUrl(value) {
+  const bookUrl = String(value || "").trim();
+  if (!bookUrl) {
+    throw withStatus(new Error("url is required for one-click export."), 400);
+  }
+  try {
+    return new URL(bookUrl).href;
+  } catch {
+    throw withStatus(new Error("url must be an absolute URL."), 400);
+  }
+}
+
+function withStatus(error, statusCode) {
+  error.statusCode = statusCode;
+  return error;
 }
 
 function sendJson(response, statusCode, value) {

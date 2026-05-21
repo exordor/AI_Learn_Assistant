@@ -140,6 +140,26 @@ h2 {
   margin: 0;
 }
 
+.storage-meta {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.storage-meta span {
+  color: #aeb8c3;
+  font-size: 11px;
+}
+
+.storage-meta code {
+  background: #20262d;
+  border-radius: 6px;
+  color: #f7fafc;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  padding: 8px;
+}
+
 .chapter-panel {
   min-height: 0;
 }
@@ -373,6 +393,17 @@ button.secondary {
   padding: 8px;
 }
 
+.export-row {
+  align-items: stretch;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.export-row button {
+  min-width: 92px;
+}
+
 .toc {
   color: var(--muted);
   font-size: 12px;
@@ -457,7 +488,8 @@ button.secondary {
 
   .section-heading,
   .actions,
-  .search-row {
+  .search-row,
+  .export-row {
     align-items: stretch;
     flex-direction: column;
     grid-template-columns: 1fr;

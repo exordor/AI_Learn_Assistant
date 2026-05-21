@@ -19,11 +19,16 @@ export function extractImageSources(html, baseUrl) {
 }
 
 export class AssetRegistry {
-  constructor({ exportDir, client }) {
+  constructor({ exportDir, client, assets = [] }) {
     this.exportDir = exportDir;
     this.client = client;
     this.records = new Map();
     this.usedNames = new Set();
+    for (const asset of assets) {
+      if (!asset?.source_url || !asset?.path) continue;
+      this.records.set(asset.source_url, asset);
+      this.usedNames.add(posix.basename(asset.path));
+    }
   }
 
   async ensure(sourceUrl) {

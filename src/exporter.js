@@ -25,13 +25,18 @@ export async function exportBook({
   const exportId = slugify(`${target.bookId}-${bookMetadata.title || target.slug}`, target.bookId);
   const exportDir = join(outDir, exportId);
   const chapterDir = join(exportDir, "chapters");
+  const previousManifest = resume ? await readExistingManifest(join(exportDir, "manifest.json")) : null;
   if (!resume) {
     await rm(exportDir, { recursive: true, force: true });
   }
   await mkdir(chapterDir, { recursive: true });
 
   const exportedAt = now();
-  const assetRegistry = new AssetRegistry({ exportDir, client: apiClient });
+  const assetRegistry = new AssetRegistry({
+    exportDir,
+    client: apiClient,
+    assets: Array.isArray(previousManifest?.assets) ? previousManifest.assets : []
+  });
   const chapterManifests = [];
   const allChunks = [];
   const bookParts = [`# ${bookMetadata.title || target.bookId}`.trim(), ""];
@@ -222,5 +227,13 @@ async function readExistingFile(path) {
     return await readFile(path, "utf8");
   } catch {
     return "";
+  }
+}
+
+async function readExistingManifest(path) {
+  try {
+    return JSON.parse(await readFile(path, "utf8"));
+  } catch {
+    return null;
   }
 }

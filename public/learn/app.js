@@ -11,6 +11,7 @@ const elements = {
   chapterList: document.querySelector("#chapter-list"),
   chunkCount: document.querySelector("#chunk-count"),
   citations: document.querySelector("#citations"),
+  exportRoot: document.querySelector("#export-root"),
   libraryForm: document.querySelector("#library-form"),
   libraryQuery: document.querySelector("#library-query"),
   libraryResults: document.querySelector("#library-results"),
@@ -50,6 +51,7 @@ async function loadBook() {
   elements.chapterCount.textContent = response.summary.chapterCount;
   elements.assetCount.textContent = response.summary.assetCount;
   elements.chunkCount.textContent = response.summary.chunkCount;
+  elements.exportRoot.textContent = response.storage?.exportDir || "-";
   renderChapters(response.chapters || []);
   setStatus("Ready");
 }
@@ -275,7 +277,19 @@ function renderLibraryResults(result) {
     const command = document.createElement("code");
     command.textContent = book.export_command || "";
 
-    card.append(title, meta, desc, command);
+    const exportRow = document.createElement("div");
+    exportRow.className = "export-row";
+    const exportButton = document.createElement("button");
+    exportButton.type = "button";
+    exportButton.className = "secondary";
+    exportButton.textContent = "Export";
+    exportButton.disabled = !book.absolute_web_url;
+    exportButton.addEventListener("click", async () => {
+      await exportLibraryBook(book, exportButton);
+    });
+    exportRow.append(command, exportButton);
+
+    card.append(title, meta, desc, exportRow);
 
     if (book.toc_headings?.length) {
       const toc = document.createElement("div");
@@ -285,6 +299,37 @@ function renderLibraryResults(result) {
     }
 
     elements.libraryResults.append(card);
+  }
+}
+
+async function exportLibraryBook(book, button) {
+  const bookUrl = book.absolute_web_url || book.web_url || "";
+  if (!bookUrl) {
+    showError("缺少可导出的图书 URL。");
+    return;
+  }
+
+  const originalLabel = button.textContent;
+  button.textContent = "Exporting";
+  setBusy(true, "Exporting");
+  clearError();
+
+  try {
+    const result = await fetchJson("/api/library/export", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: bookUrl })
+    });
+    await loadBook();
+    elements.answer.textContent = `导出完成：${result.loadedBook?.title || book.title || "Untitled"}\n${result.exportDir}\n${result.chapterCount} chapters · ${result.chunkCount} chunks`;
+    elements.answer.classList.remove("empty");
+    renderCitations([]);
+    setStatus("Ready");
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.textContent = originalLabel;
+    setBusy(false);
   }
 }
 

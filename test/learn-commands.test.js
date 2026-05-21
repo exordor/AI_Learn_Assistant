@@ -7,11 +7,12 @@ import test from "node:test";
 import { formatLearnResult, parseLearnArgs, runLearnCommand } from "../src/learn/commands.js";
 
 test("parses legacy learn arguments as serve command", () => {
-  const parsed = parseLearnArgs(["--book", "exports/book", "--port", "5199"]);
+  const parsed = parseLearnArgs(["--book", "exports/book", "--port", "5199", "--export-dir", "~/Books"]);
 
   assert.equal(parsed.command, "serve");
   assert.equal(parsed.options.book, "exports/book");
   assert.equal(parsed.options.port, 5199);
+  assert.equal(parsed.options.exportDir, "~/Books");
 });
 
 test("search command returns JSON-ready citations and markdown output", async () => {

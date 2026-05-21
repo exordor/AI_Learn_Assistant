@@ -1,20 +1,24 @@
 #!/usr/bin/env node
+import { fileURLToPath } from "node:url";
+
+import { migrateLegacyExports, resolveExportDir } from "./export-storage.js";
 import { exportBook } from "./exporter.js";
 
 const DEFAULT_BOOK_URL = "http://127.0.0.1:8081/library/view/building-applications-with/9781098176495/";
 
-async function main() {
-  const [command, ...args] = process.argv.slice(2);
+async function main(argv = process.argv.slice(2), env = process.env) {
+  const [command, ...args] = argv;
   if (command !== "export") {
     printUsage();
     process.exitCode = 1;
     return;
   }
 
-  const options = parseArgs(args);
+  const options = resolveExportCliOptions({ args, env });
+  const migration = await migrateLegacyExports({ exportDir: options.outDir });
   const result = await exportBook({
     bookUrl: options.url || DEFAULT_BOOK_URL,
-    outDir: options.out || "exports",
+    outDir: options.outDir,
     chunkMaxChars: options.chunkChars ? Number(options.chunkChars) : 3500,
     resume: options.resume === true
   });
@@ -25,12 +29,26 @@ async function main() {
         exportDir: result.exportDir,
         manifestPath: result.manifestPath,
         chapterCount: result.chapterCount,
-        chunkCount: result.chunkCount
+        chunkCount: result.chunkCount,
+        exportRoot: options.outDir,
+        migration
       },
       null,
       2
     )
   );
+}
+
+export function resolveExportCliOptions({ args = [], env = process.env, homeDir } = {}) {
+  const options = parseArgs(args);
+  return {
+    ...options,
+    outDir: resolveExportDir({
+      cliExportDir: options.out,
+      env,
+      homeDir
+    })
+  };
 }
 
 function parseArgs(args) {
@@ -60,11 +78,13 @@ function printUsage() {
 
 Defaults:
   --url ${DEFAULT_BOOK_URL}
-  --out exports
+  --out ~/Documents/AI_Learn_Assistant/exports
   --chunk-chars 3500`);
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
