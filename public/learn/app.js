@@ -11,6 +11,7 @@ const elements = {
   chapterList: document.querySelector("#chapter-list"),
   chunkCount: document.querySelector("#chunk-count"),
   citations: document.querySelector("#citations"),
+  evidenceQuality: document.querySelector("#evidence-quality"),
   exportRoot: document.querySelector("#export-root"),
   libraryForm: document.querySelector("#library-form"),
   libraryQuery: document.querySelector("#library-query"),
@@ -74,6 +75,7 @@ async function ask() {
     });
     elements.answer.textContent = result.answer || "";
     elements.answer.classList.toggle("empty", !result.answer);
+    renderEvidenceQuality(result.evidence_quality);
     renderCitations(result.citations || []);
     setStatus("Ready");
   } catch (error) {
@@ -97,6 +99,7 @@ async function searchOnly() {
     const result = await fetchJson(`/api/chunks?query=${encodeURIComponent(question)}`);
     elements.answer.textContent = "已完成关键词检索。点击 Ask 可将这些片段作为模型上下文。";
     elements.answer.classList.remove("empty");
+    renderEvidenceQuality(null);
     renderCitations(result.results || []);
     setStatus("Ready");
   } catch (error) {
@@ -206,6 +209,18 @@ function renderCitations(citations) {
 
     elements.citations.append(item);
   }
+}
+
+function renderEvidenceQuality(evidence) {
+  if (!evidence) {
+    elements.evidenceQuality.textContent = "Evidence quality: -";
+    elements.evidenceQuality.className = "evidence empty";
+    return;
+  }
+
+  const percent = Math.round((evidence.coverage || 0) * 100);
+  elements.evidenceQuality.textContent = `Evidence quality: ${evidence.quality} · ${percent}% token coverage`;
+  elements.evidenceQuality.className = `evidence evidence-${evidence.quality || "unknown"}`;
 }
 
 function renderLibraryResults(result) {

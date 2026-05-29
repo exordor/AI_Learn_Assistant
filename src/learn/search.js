@@ -16,7 +16,7 @@ export function searchChunks(chunks, query, { limit = 8 } = {}) {
   const scored = chunks
     .map((chunk) => scoreChunk(chunk, queryTokens))
     .filter((result) => result.score > 0)
-    .sort((a, b) => b.score - a.score || a.chapter_index - b.chapter_index || a.chunk_index - b.chunk_index)
+    .sort((a, b) => b.score - a.score || compareNullable(a.chapter_index, b.chapter_index) || compareNullable(a.chunk_index, b.chunk_index))
     .slice(0, limit);
 
   return scored.map((result, index) => ({
@@ -27,7 +27,9 @@ export function searchChunks(chunks, query, { limit = 8 } = {}) {
 
 function scoreChunk(chunk, queryTokens) {
   const text = String(chunk.text || "");
-  const normalizedTextTokens = tokenize(text).map(normalizeToken);
+  const retrievalText = String(chunk.retrieval_text || text);
+  const searchableText = [retrievalText, chunk.section_title || "", chunk.section_path || ""].join("\n");
+  const normalizedTextTokens = tokenize(searchableText).map(normalizeToken);
   const titleTokens = tokenize(chunk.chapter_title || "").map(normalizeToken);
   const textCounts = new Map();
   for (const token of normalizedTextTokens) {
@@ -61,10 +63,19 @@ function scoreChunk(chunk, queryTokens) {
     chapter_id: chunk.chapter_id || "",
     chapter_title: chunk.chapter_title || "",
     chapter_path: chunk.chapter_path || "",
+    section_id: chunk.section_id || "",
+    section_title: chunk.section_title || "",
+    section_path: chunk.section_path || "",
     chunk_index: chunk.chunk_index ?? null,
+    id: chunk.id || "",
+    kind: chunk.kind || "source_chunk",
     source_url: chunk.source_url || "",
     content_url: chunk.content_url || "",
     sha256: chunk.sha256 || "",
+    structural_tags: Array.isArray(chunk.structural_tags) ? chunk.structural_tags : [],
+    has_code: chunk.has_code === true,
+    has_image: chunk.has_image === true,
+    asset_refs: Array.isArray(chunk.asset_refs) ? chunk.asset_refs : [],
     preview: makePreview(text),
     text
   };
@@ -80,4 +91,10 @@ function makePreview(text) {
   const normalized = String(text || "").replace(/\s+/g, " ").trim();
   if (normalized.length <= MAX_PREVIEW_CHARS) return normalized;
   return `${normalized.slice(0, MAX_PREVIEW_CHARS - 1).trimEnd()}…`;
+}
+
+function compareNullable(left, right) {
+  const a = Number.isInteger(left) ? left : Number.MAX_SAFE_INTEGER;
+  const b = Number.isInteger(right) ? right : Number.MAX_SAFE_INTEGER;
+  return a - b;
 }

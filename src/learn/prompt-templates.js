@@ -33,19 +33,19 @@ export function buildLearningPrompt({ mode, book, query, question, goal, topic, 
 
 function formatCitation(citation) {
   return [
-    `[${citation.citation_id}] chapter="${citation.chapter_title || citation.chapter_id}"; chapter_index=${citation.chapter_index}; chunk_index=${citation.chunk_index}`,
+    `[${citation.citation_id}] id="${citation.id || citation.sha256 || ""}"; chapter="${citation.chapter_title || citation.chapter_id}"; section="${citation.section_path || citation.section_title || ""}"; chapter_index=${citation.chapter_index}; chunk_index=${citation.chunk_index}`,
     citation.text
   ].join("\n");
 }
 
 function evidenceInstruction(quality) {
   if (quality === "strong") {
-    return "Evidence instruction: the selected chunks look strong enough for a book-grounded answer, but cite every book-derived claim.";
+    return "Evidence instruction: strong. Answer with book-grounded claims and cite every book-derived claim.";
   }
   if (quality === "partial") {
-    return "Evidence instruction: book evidence is partial. Say what is supported, say what is not supported, and put general knowledge under Supplemental.";
+    return "Evidence instruction: partial. Answer only the supported parts, state missing evidence, and put general knowledge under Supplemental.";
   }
-  return "Evidence instruction: book evidence is insufficient. Do not present a book-grounded answer beyond the selected chunks; use Supplemental for general knowledge.";
+  return "Evidence instruction: insufficient. Do not pretend the book answered; provide labeled Supplemental knowledge only if useful.";
 }
 
 function taskBlock(mode) {

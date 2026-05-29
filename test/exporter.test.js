@@ -52,17 +52,38 @@ test("writes markdown, manifest, and chunks from an API client", async () => {
     assert.equal(result.chunkCount, 1);
 
     const manifest = JSON.parse(await readFile(join(result.exportDir, "manifest.json"), "utf8"));
+    assert.equal(manifest.schema_version, 2);
     assert.equal(manifest.book.identifier, "9781098176495");
     assert.equal(manifest.chapters[0].path, "chapters/000-ch01.md");
+    assert.equal(manifest.chapters[0].content_path, "content/chapters/000-ch01.md");
     assert.equal(manifest.chapters[0].status, "exported");
+    assert.equal(manifest.outputs.chunks_jsonl, "content/chunks.jsonl");
+    assert.equal(manifest.outputs.compatibility_chunks_jsonl, "chunks.jsonl");
 
     const bookMarkdown = await readFile(join(result.exportDir, "book.md"), "utf8");
     assert.match(bookMarkdown, /# Chapter 1/);
 
     const chunks = (await readFile(join(result.exportDir, "chunks.jsonl"), "utf8")).trim().split("\n").map(JSON.parse);
+    const contentChunks = (await readFile(join(result.exportDir, "content", "chunks.jsonl"), "utf8")).trim().split("\n").map(JSON.parse);
     assert.equal(chunks.length, 1);
+    assert.deepEqual(contentChunks, chunks);
+    assert.equal(chunks[0].schema_version, 2);
+    assert.equal(chunks[0].kind, "source_chunk");
+    assert.equal(chunks[0].chapter_path, "content/chapters/000-ch01.md");
     assert.equal(chunks[0].book_id, "9781098176495");
     assert.equal(chunks[0].chapter_id, "ch01");
+    assert.match(chunks[0].id, /^chunk:9781098176495:ch01:/);
+    assert.match(chunks[0].retrieval_text, /^Book: Synthetic Book\nChapter: Chapter 1\nSection:/);
+    assert.deepEqual(chunks[0].structural_tags, ["heading", "paragraph"]);
+
+    await stat(join(result.exportDir, "README.md"));
+    await stat(join(result.exportDir, "AGENTS.md"));
+    await stat(join(result.exportDir, "llms.txt"));
+    await stat(join(result.exportDir, "retrieval", "search-config.json"));
+    await stat(join(result.exportDir, "eval", "retrieval-questions.jsonl"));
+    const retrievalItems = (await readFile(join(result.exportDir, "retrieval", "manifest.jsonl"), "utf8")).trim().split("\n").map(JSON.parse);
+    assert.equal(retrievalItems[0].kind, "source_chunk");
+    assert.equal(retrievalItems.at(-1).kind, "eval_file");
   } finally {
     await rm(outRoot, { recursive: true, force: true });
   }
@@ -125,6 +146,9 @@ test("downloads image assets and rewrites markdown image references", async () =
 
     const chapterMarkdown = await readFile(join(result.exportDir, "chapters", "000-ch01.md"), "utf8");
     assert.match(chapterMarkdown, /!\[Diagram\]\(\.\.\/assets\/diagram\.png\)/);
+
+    const contentChapterMarkdown = await readFile(join(result.exportDir, "content", "chapters", "000-ch01.md"), "utf8");
+    assert.match(contentChapterMarkdown, /!\[Diagram\]\(\.\.\/\.\.\/assets\/diagram\.png\)/);
 
     const bookMarkdown = await readFile(join(result.exportDir, "book.md"), "utf8");
     assert.match(bookMarkdown, /!\[Diagram\]\(assets\/diagram\.png\)/);

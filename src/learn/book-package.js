@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 export async function loadBookPackage(bookDir) {
   const resolvedBookDir = resolve(bookDir);
   const manifestPath = join(resolvedBookDir, "manifest.json");
-  const chunksPath = join(resolvedBookDir, "chunks.jsonl");
+  let chunksPath = join(resolvedBookDir, "content", "chunks.jsonl");
 
   let manifest;
   let chunksText;
@@ -17,7 +17,12 @@ export async function loadBookPackage(bookDir) {
   try {
     chunksText = await readFile(chunksPath, "utf8");
   } catch (error) {
-    throw new Error(`Unable to read chunks.jsonl from ${resolvedBookDir}: ${error.message}`);
+    chunksPath = join(resolvedBookDir, "chunks.jsonl");
+    try {
+      chunksText = await readFile(chunksPath, "utf8");
+    } catch {
+      throw new Error(`Unable to read chunks.jsonl from ${resolvedBookDir}: ${error.message}`);
+    }
   }
 
   if (!manifest.book || typeof manifest.book !== "object") {
@@ -34,7 +39,7 @@ export async function loadBookPackage(bookDir) {
     return {
       ...chunk,
       chapter_title: chunk.chapter_title || chapter.title || "",
-      chapter_path: chapter.path || ""
+      chapter_path: chunk.chapter_path || chapter.content_path || chapter.path || ""
     };
   });
 
@@ -45,6 +50,7 @@ export async function loadBookPackage(bookDir) {
     chapters: manifest.chapters,
     assets: Array.isArray(manifest.assets) ? manifest.assets : [],
     chunks: enrichedChunks,
+    chunksPath,
     summary: {
       chapterCount: manifest.chapters.length,
       assetCount: Array.isArray(manifest.assets) ? manifest.assets.length : 0,
@@ -81,6 +87,10 @@ function normalizeChunk(chunk, fallbackIndex) {
     chunk_index: Number.isInteger(chunk.chunk_index) ? chunk.chunk_index : fallbackIndex,
     chapter_id: chunk.chapter_id || "",
     chapter_title: chunk.chapter_title || "",
+    chapter_path: chunk.chapter_path || "",
+    section_id: chunk.section_id || "",
+    section_title: chunk.section_title || "",
+    section_path: chunk.section_path || "",
     text: chunk.text
   };
 }

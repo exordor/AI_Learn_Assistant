@@ -48,6 +48,7 @@ test("serves book summary, chunk search, and mocked ask responses", async () => 
       });
       assert.match(ask.answer, /书内依据/);
       assert.equal(ask.citations.length, 1);
+      assert.equal(ask.evidence_quality.quality, "partial");
       assert.equal(ask.supplemental_policy, "book-first");
     } finally {
       await new Promise((resolve) => server.close(resolve));

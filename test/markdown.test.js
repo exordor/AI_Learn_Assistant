@@ -46,3 +46,32 @@ test("rewrites image sources when an image mapper is provided", () => {
 
   assert.equal(markdown, "![Diagram](../assets/diagram.png)");
 });
+
+test("preserves technical structures without semantic enrichment", () => {
+  const markdown = htmlToMarkdown(
+    `
+      <article>
+        <pre><code class="language-js">const x = 1;</code></pre>
+        <table>
+          <thead><tr><th>Option</th><th>Meaning</th></tr></thead>
+          <tbody><tr><td><code>--dry-run</code></td><td>Preview only</td></tr></tbody>
+        </table>
+        <figure>
+          <img src="images/flow.png" alt="Flow">
+          <figcaption>Figure 1. Tool flow</figcaption>
+        </figure>
+        <div class="warning"><p>Check credentials before running.</p></div>
+        <p><span class="math">E = mc^2</span></p>
+      </article>
+    `,
+    { baseUrl: "http://127.0.0.1:8081/library/view/book/123/ch01.html" }
+  );
+
+  assert.match(markdown, /```js\nconst x = 1;\n```/);
+  assert.match(markdown, /\| Option \| Meaning \|/);
+  assert.match(markdown, /\| `--dry-run` \| Preview only \|/);
+  assert.match(markdown, /!\[Flow\]\(http:\/\/127\.0\.0\.1:8081\/library\/view\/book\/123\/images\/flow\.png\)/);
+  assert.match(markdown, /_Figure 1\. Tool flow_/);
+  assert.match(markdown, /> \[!WARNING\]\n> Check credentials before running\./);
+  assert.match(markdown, /E = mc\^2/);
+});

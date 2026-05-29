@@ -332,6 +332,34 @@ button.secondary {
   white-space: pre-wrap;
 }
 
+.evidence {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 12px;
+  padding: 6px 8px;
+}
+
+.evidence-strong {
+  background: #ecfdf5;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+
+.evidence-partial {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.evidence-insufficient {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
 .empty {
   color: var(--muted);
 }

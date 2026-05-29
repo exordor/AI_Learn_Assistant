@@ -25,7 +25,8 @@ const CONTENT_TYPES = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
-  ".svg": "image/svg+xml"
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon"
 };
 
 export async function createLearningServer({
@@ -256,7 +257,7 @@ function parsePositiveInteger(value, fallback) {
 
 async function servePublicFile(request, response, pathname) {
   const publicPathname = pathname === "/" ? "/index.html" : pathname;
-  const allowed = new Set(["/index.html", "/app.js", "/styles.css"]);
+  const allowed = new Set(["/index.html", "/app.js", "/styles.css", "/favicon.ico"]);
   if (!allowed.has(publicPathname)) return false;
 
   const filePath = join(PUBLIC_DIR, publicPathname.slice(1));

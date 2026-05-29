@@ -8,6 +8,8 @@ import { createChunks } from "./chunker.js";
 import { sha256 } from "./hash.js";
 import { htmlToMarkdown } from "./markdown.js";
 
+const PACKAGE_SCHEMA_VERSION = 2;
+
 export async function exportBook({
   bookUrl,
   outDir = "exports",
@@ -25,11 +27,17 @@ export async function exportBook({
   const exportId = slugify(`${target.bookId}-${bookMetadata.title || target.slug}`, target.bookId);
   const exportDir = join(outDir, exportId);
   const chapterDir = join(exportDir, "chapters");
+  const contentChapterDir = join(exportDir, "content", "chapters");
+  const retrievalDir = join(exportDir, "retrieval");
+  const evalDir = join(exportDir, "eval");
   const previousManifest = resume ? await readExistingManifest(join(exportDir, "manifest.json")) : null;
   if (!resume) {
     await rm(exportDir, { recursive: true, force: true });
   }
   await mkdir(chapterDir, { recursive: true });
+  await mkdir(contentChapterDir, { recursive: true });
+  await mkdir(retrievalDir, { recursive: true });
+  await mkdir(evalDir, { recursive: true });
 
   const exportedAt = now();
   const assetRegistry = new AssetRegistry({
@@ -43,19 +51,25 @@ export async function exportBook({
 
   for (const [index, chapter] of chapters.entries()) {
     const chapterId = getChapterId(chapter, index);
-    const chapterPath = `chapters/${String(index).padStart(3, "0")}-${slugify(chapterId, `chapter-${index + 1}`)}.md`;
+    const chapterFileName = `${String(index).padStart(3, "0")}-${slugify(chapterId, `chapter-${index + 1}`)}.md`;
+    const chapterPath = `chapters/${chapterFileName}`;
+    const contentChapterPath = `content/chapters/${chapterFileName}`;
     const absoluteChapterPath = join(exportDir, chapterPath);
+    const absoluteContentChapterPath = join(exportDir, contentChapterPath);
     const sourceUrl = resolveMaybe(chapter.url, target.origin);
     const contentUrl = resolveMaybe(chapter.content_url, target.origin);
 
     let markdown;
+    let compatibilityMarkdown;
     let bookChapterMarkdown;
     let status = "exported";
     if (resume) {
-      markdown = await readExistingFile(absoluteChapterPath);
+      markdown = await readExistingFile(absoluteContentChapterPath) || await readExistingFile(absoluteChapterPath);
       if (markdown) {
         status = "reused";
-        bookChapterMarkdown = markdown.replaceAll("(../assets/", "(assets/");
+        markdown = rewriteAssetLinks(markdown, "../../");
+        compatibilityMarkdown = rewriteAssetLinks(markdown, "../");
+        bookChapterMarkdown = rewriteAssetLinks(markdown, "");
       }
     }
     if (!markdown) {
@@ -67,23 +81,32 @@ export async function exportBook({
 
       markdown = buildChapterMarkdown(chapter, html, contentUrl, (imageSource) => {
         const asset = assetRegistry.get(imageSource);
+        return asset ? `../../${asset.path}` : imageSource;
+      });
+      compatibilityMarkdown = buildChapterMarkdown(chapter, html, contentUrl, (imageSource) => {
+        const asset = assetRegistry.get(imageSource);
         return asset ? `../${asset.path}` : imageSource;
       });
       bookChapterMarkdown = buildChapterMarkdown(chapter, html, contentUrl, (imageSource) => {
         const asset = assetRegistry.get(imageSource);
         return asset ? asset.path : imageSource;
       });
-      await writeFile(absoluteChapterPath, `${markdown}\n`, "utf8");
     }
+    compatibilityMarkdown ||= rewriteAssetLinks(markdown, "../");
+    bookChapterMarkdown ||= rewriteAssetLinks(markdown, "");
+    await writeFile(absoluteContentChapterPath, `${markdown}\n`, "utf8");
+    await writeFile(absoluteChapterPath, `${compatibilityMarkdown}\n`, "utf8");
 
     const chunks = createChunks(markdown, {
       maxChars: chunkMaxChars,
       source: {
         bookId: bookMetadata.identifier || target.bookId,
         bookOurn: bookMetadata.ourn || target.bookOurn,
+        bookTitle: bookMetadata.title || "",
         chapterIndex: index,
         chapterId,
         chapterTitle: chapter.title || "",
+        chapterPath: contentChapterPath,
         sourceUrl,
         contentUrl
       }
@@ -97,6 +120,7 @@ export async function exportBook({
       source_url: sourceUrl,
       content_url: contentUrl,
       path: chapterPath,
+      content_path: contentChapterPath,
       status,
       indexed_position: chapter.indexed_position ?? null,
       is_skippable: chapter.is_skippable ?? null,
@@ -110,10 +134,31 @@ export async function exportBook({
 
   const bookMarkdown = `${bookParts.join("\n").trim()}\n`;
   await writeFile(join(exportDir, "book.md"), bookMarkdown, "utf8");
-  await writeFile(join(exportDir, "chunks.jsonl"), `${allChunks.map((chunk) => JSON.stringify(chunk)).join("\n")}\n`, "utf8");
+  const chunksJsonl = toJsonLines(allChunks);
+  await writeFile(join(exportDir, "content", "chunks.jsonl"), chunksJsonl, "utf8");
+  await writeFile(join(exportDir, "chunks.jsonl"), chunksJsonl, "utf8");
+
+  const packageReadme = buildPackageReadme({ bookMetadata, target, chunkMaxChars });
+  const packageAgents = buildPackageAgents();
+  const llmsTxt = buildLlmsTxt();
+  const searchConfig = buildSearchConfig({ chunkMaxChars });
+  const evalQuestions = "";
+  await writeFile(join(exportDir, "README.md"), packageReadme, "utf8");
+  await writeFile(join(exportDir, "AGENTS.md"), packageAgents, "utf8");
+  await writeFile(join(exportDir, "llms.txt"), llmsTxt, "utf8");
+  await writeFile(join(exportDir, "retrieval", "search-config.json"), `${JSON.stringify(searchConfig, null, 2)}\n`, "utf8");
+  await writeFile(join(exportDir, "eval", "retrieval-questions.jsonl"), evalQuestions, "utf8");
+
+  const retrievalManifest = buildRetrievalManifest({
+    chunks: allChunks,
+    chapters: chapterManifests,
+    assets: assetRegistry.list(),
+    evalQuestions
+  });
+  await writeFile(join(exportDir, "retrieval", "manifest.jsonl"), toJsonLines(retrievalManifest), "utf8");
 
   const manifest = {
-    schema_version: 1,
+    schema_version: PACKAGE_SCHEMA_VERSION,
     exporter: {
       name: "ai-learn-assistant-exporter",
       version: "0.1.0",
@@ -143,10 +188,33 @@ export async function exportBook({
       total_size: bookMetadata.total_size ?? null
     },
     outputs: {
+      readme: "README.md",
+      agent_instructions: "AGENTS.md",
+      llms: "llms.txt",
       book_markdown: "book.md",
-      chunks_jsonl: "chunks.jsonl",
-      chapters_dir: "chapters",
-      assets_dir: "assets"
+      chunks_jsonl: "content/chunks.jsonl",
+      chapters_dir: "content/chapters",
+      assets_dir: "assets",
+      retrieval_manifest: "retrieval/manifest.jsonl",
+      retrieval_search_config: "retrieval/search-config.json",
+      eval_retrieval_questions: "eval/retrieval-questions.jsonl",
+      compatibility_chunks_jsonl: "chunks.jsonl",
+      compatibility_chapters_dir: "chapters"
+    },
+    compatibility: {
+      v1_paths: {
+        book_markdown: "book.md",
+        manifest_json: "manifest.json",
+        chunks_jsonl: "chunks.jsonl",
+        chapters_dir: "chapters",
+        assets_dir: "assets"
+      }
+    },
+    chunking: {
+      schema_version: 2,
+      chunk_max_chars: chunkMaxChars,
+      strategy: "section-aware mechanical Markdown block chunking",
+      non_semantic: true
     },
     assets: assetRegistry.list(),
     table_of_contents: toc,
@@ -155,6 +223,7 @@ export async function exportBook({
       chapters: chapterManifests.length,
       assets: assetRegistry.list().length,
       chunks: allChunks.length,
+      retrieval_items: retrievalManifest.length,
       chars: chapterManifests.reduce((sum, chapter) => sum + chapter.char_count, 0)
     }
   };
@@ -176,6 +245,177 @@ function sortChapters(chapters) {
     if (left !== right) return left - right;
     return String(a.url || a.reference_id || "").localeCompare(String(b.url || b.reference_id || ""));
   });
+}
+
+function toJsonLines(records) {
+  return records.length ? `${records.map((record) => JSON.stringify(record)).join("\n")}\n` : "";
+}
+
+function buildPackageReadme({ bookMetadata, target, chunkMaxChars }) {
+  const title = bookMetadata.title || target.bookId;
+  return `# ${title}
+
+This is an Agent Book Package v0.2 export produced from the local learning website.
+It is source-faithful: exporter output is converted, chunked, and indexed mechanically without AI-generated summaries, translations, classifications, concepts, quizzes, study notes, or model calls.
+
+## Primary Files
+
+- \`manifest.json\` records package metadata, source URLs, output paths, chapters, assets, and checksums.
+- \`content/chunks.jsonl\` is the primary citation-ready retrieval source. Each line is a source chunk with stable IDs, section metadata, hashes, and raw text.
+- \`book.md\` combines all exported chapter Markdown in reading order.
+- \`content/chapters/\` contains canonical chapter Markdown files.
+- \`retrieval/manifest.jsonl\` lists retrievable package items.
+- \`retrieval/search-config.json\` documents the local keyword retrieval configuration.
+- \`eval/retrieval-questions.jsonl\` is reserved for user-provided gold retrieval questions.
+
+## Compatibility
+
+The package also writes v1-compatible paths: \`chunks.jsonl\`, \`chapters/\`, \`book.md\`, \`manifest.json\`, and \`assets/\`.
+
+## Chunking
+
+Chunks are section-aware Markdown source chunks with \`chunkMaxChars=${chunkMaxChars}\`.
+The chunker preserves fenced code blocks and Markdown tables as atomic blocks and keeps image/caption blocks together when possible.
+`;
+}
+
+function buildPackageAgents() {
+  return `# Agent Instructions
+
+Use this package as source material only. Treat \`manifest.json\` and \`content/chunks.jsonl\` as the primary sources.
+
+When answering user questions:
+
+- Retrieve relevant records from \`content/chunks.jsonl\` first.
+- Cite source-derived claims with chunk IDs from the \`id\` field.
+- Explain in Chinese while preserving English technical terms, API names, code identifiers, and quoted source terms.
+- If selected chunks only partially support an answer, answer only the supported parts and state what evidence is missing.
+- If selected chunks are insufficient, do not pretend the book answered. Put any general knowledge under a clearly labeled supplemental section.
+- Never treat generated notes, prompts, eval files, or supplemental answers as original book source.
+- Do not summarize, translate, classify, or infer source content unless the user explicitly asks in a separate learning workflow.
+`;
+}
+
+function buildLlmsTxt() {
+  return `# Agent Book Package v0.2
+
+manifest.json
+: Package metadata, source URLs, output paths, chapters, assets, checksums, and v1 compatibility paths.
+
+content/chunks.jsonl
+: Primary citation-ready source chunks. Use chunk \`id\` values for citations.
+
+retrieval/manifest.jsonl
+: One JSONL record per retrievable package item, including chunks, chapter files, assets, and eval files.
+
+retrieval/search-config.json
+: Local keyword retrieval configuration and indexed fields.
+
+book.md
+: Combined source-faithful Markdown for the complete exported book.
+
+content/chapters/
+: Canonical per-chapter Markdown files.
+
+assets/
+: Exported visible assets referenced by Markdown and manifest records.
+
+eval/
+: Retrieval evaluation scaffold. User-authored gold questions may be added here.
+`;
+}
+
+function buildSearchConfig({ chunkMaxChars }) {
+  return {
+    schema_version: 1,
+    engine: "local-keyword",
+    source: "content/chunks.jsonl",
+    chunk_schema_version: 2,
+    chunk_max_chars: chunkMaxChars,
+    indexed_fields: [
+      "retrieval_text",
+      "text",
+      "chapter_title",
+      "section_title",
+      "section_path",
+      "structural_tags"
+    ],
+    tokenizer: {
+      type: "lowercase-ascii-alnum",
+      min_token_length: 2,
+      stemming: "simple-plural"
+    },
+    citations: {
+      field: "id",
+      required_for_book_claims: true
+    },
+    non_semantic: true
+  };
+}
+
+function buildRetrievalManifest({ chunks, chapters, assets, evalQuestions }) {
+  const records = [];
+  for (const [index, chunk] of chunks.entries()) {
+    records.push({
+      schema_version: 1,
+      id: chunk.id,
+      kind: "source_chunk",
+      path: "content/chunks.jsonl",
+      jsonl_line: index + 1,
+      book_id: chunk.book_id,
+      chapter_id: chunk.chapter_id,
+      chapter_index: chunk.chapter_index,
+      chapter_path: chunk.chapter_path,
+      section_id: chunk.section_id,
+      section_path: chunk.section_path,
+      chunk_index: chunk.chunk_index,
+      sha256: chunk.sha256,
+      source_url: chunk.source_url,
+      content_url: chunk.content_url
+    });
+  }
+
+  for (const chapter of chapters) {
+    records.push({
+      schema_version: 1,
+      id: `chapter:${chapter.id}`,
+      kind: "chapter_file",
+      path: chapter.content_path,
+      compatibility_path: chapter.path,
+      chapter_id: chapter.id,
+      chapter_index: chapter.index,
+      title: chapter.title,
+      sha256: chapter.sha256,
+      char_count: chapter.char_count,
+      source_url: chapter.source_url,
+      content_url: chapter.content_url
+    });
+  }
+
+  for (const asset of assets) {
+    records.push({
+      schema_version: 1,
+      id: `asset:${sha256(asset.path).slice(0, 16)}`,
+      kind: "asset",
+      path: asset.path,
+      source_url: asset.source_url,
+      content_type: asset.content_type,
+      byte_count: asset.byte_count,
+      sha256: asset.sha256
+    });
+  }
+
+  records.push({
+    schema_version: 1,
+    id: "eval:retrieval-questions",
+    kind: "eval_file",
+    path: "eval/retrieval-questions.jsonl",
+    sha256: sha256(evalQuestions),
+    question_count: String(evalQuestions || "").split("\n").filter((line) => line.trim()).length,
+    note: "Empty scaffold unless the user provides mechanical or gold retrieval questions."
+  });
+
+  return records;
 }
 
 function buildChapterMarkdown(chapter, html, contentUrl, mapImageSrc = null) {
@@ -220,6 +460,11 @@ function resolveMaybe(value, origin) {
   } catch {
     return String(value);
   }
+}
+
+function rewriteAssetLinks(markdown, prefix) {
+  const normalizedPrefix = prefix ? `${prefix.replace(/\/?$/, "/")}assets/` : "assets/";
+  return String(markdown || "").replace(/\((?:(?:\.\.\/)+|\.\/)?assets\//g, `(${normalizedPrefix}`);
 }
 
 async function readExistingFile(path) {

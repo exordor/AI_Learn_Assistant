@@ -8,7 +8,10 @@ test("website book search UI supports one-click export and reload", async () => 
 
   assert.match(html, /Search Website Books/);
   assert.match(html, /id="export-root"/);
+  assert.match(html, /id="evidence-quality"/);
+  assert.match(html, /href="\/favicon\.ico"/);
   assert.match(app, /\/api\/library\/export/);
+  assert.match(app, /renderEvidenceQuality/);
   assert.match(app, /Export/);
   assert.match(app, /storage\?\.exportDir/);
   assert.match(app, /loadBook\(\)/);
