@@ -3,46 +3,50 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AI-Native Book Coach</title>
+    <title>本地图书教练</title>
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <div class="app-shell">
-      <aside class="sidebar" aria-label="Book package">
+      <aside class="sidebar" aria-label="图书包" data-i18n-aria-label="bookPackageAria">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">AI</span>
           <div>
-            <div class="brand-title">Book Coach</div>
-            <div class="brand-subtitle">Local learning layer</div>
+            <div class="brand-title" data-i18n="brandTitle">图书教练</div>
+            <div class="brand-subtitle" data-i18n="brandSubtitle">本地学习层</div>
           </div>
+        </div>
+        <div class="language-switch" role="group" aria-label="语言" data-i18n-aria-label="languageAria">
+          <button type="button" data-language="zh" aria-pressed="true">中文</button>
+          <button type="button" data-language="en" aria-pressed="false">English</button>
         </div>
 
         <section class="panel">
-          <h2>图书包</h2>
-          <div id="book-title" class="book-title">Loading...</div>
+          <h2 data-i18n="packageTitle">图书包</h2>
+          <div id="book-title" class="book-title">加载中...</div>
           <dl class="stats">
             <div>
-              <dt>Chapters</dt>
+              <dt data-i18n="statChapters">章节</dt>
               <dd id="chapter-count">-</dd>
             </div>
             <div>
-              <dt>Assets</dt>
+              <dt data-i18n="statAssets">资源</dt>
               <dd id="asset-count">-</dd>
             </div>
             <div>
-              <dt>Chunks</dt>
+              <dt data-i18n="statChunks">片段</dt>
               <dd id="chunk-count">-</dd>
             </div>
           </dl>
           <div class="storage-meta">
-            <span>Export root</span>
+            <span data-i18n="exportRoot">导出目录</span>
             <code id="export-root">-</code>
           </div>
         </section>
 
         <section class="panel chapter-panel">
-          <h2>章节</h2>
+          <h2 data-i18n="chaptersTitle">章节</h2>
           <div id="chapter-list" class="chapter-list" aria-live="polite"></div>
         </section>
       </aside>
@@ -51,18 +55,18 @@
         <section class="ask-panel">
           <div class="section-heading">
             <div>
-              <h1>书内优先问答</h1>
-              <p>基于已导出的 Markdown、manifest 和 chunks.jsonl。</p>
+              <h1 data-i18n="qaTitle">Codex 本地上下文</h1>
+              <p data-i18n="qaSubtitle">检索片段、检查证据，并管理本地学习工作区。</p>
             </div>
-            <div id="status" class="status">Ready</div>
+            <div id="status" class="status" data-i18n="ready">就绪</div>
           </div>
 
           <form id="ask-form" class="ask-form">
-            <label for="question">问题</label>
-            <textarea id="question" name="question" rows="5" placeholder="例如：这本书如何描述 agent 的 tool use？"></textarea>
+            <label for="question" data-i18n="questionLabel">问题</label>
+            <textarea id="question" name="question" rows="5" placeholder="例如：这本书如何描述工具调用？" data-i18n-placeholder="questionPlaceholder"></textarea>
             <div class="actions">
-              <button type="submit">Ask</button>
-              <button type="button" id="search-button" class="secondary">Search chunks</button>
+              <button type="submit" id="search-button" data-i18n="searchChunksButton">检索片段</button>
+              <button type="button" id="create-session-button" class="secondary" data-i18n="createSessionButton">创建学习会话</button>
             </div>
           </form>
         </section>
@@ -70,39 +74,44 @@
         <section class="library-panel">
           <div class="section-heading compact">
             <div>
-              <h2>Search Website Books</h2>
-              <p>Search the local website library and get a practical reading order.</p>
+              <h2 data-i18n="libraryTitle">搜索网站图书</h2>
+              <p data-i18n="librarySubtitle">搜索本地网站图书库，并生成实用阅读顺序。</p>
             </div>
           </div>
 
           <form id="library-form" class="library-form">
-            <label for="library-query">Search query</label>
+            <label for="library-query" data-i18n="libraryQueryLabel">搜索词</label>
             <div class="search-row">
-              <input id="library-query" name="library-query" type="search" placeholder="ai agents" />
+              <input id="library-query" name="library-query" type="search" placeholder="人工智能智能体" data-i18n-placeholder="libraryQueryPlaceholder" />
               <label class="check-row">
                 <input id="library-toc" type="checkbox" />
-                TOC
+                <span data-i18n="includeToc">包含目录</span>
               </label>
             </div>
             <div class="actions">
-              <button type="submit">Search books</button>
-              <button type="button" id="recommend-button" class="secondary">Recommend order</button>
+              <button type="submit" data-i18n="searchBooksButton">搜索图书</button>
+              <button type="button" id="recommend-button" class="secondary" data-i18n="recommendButton">推荐顺序</button>
             </div>
           </form>
 
-          <div id="library-results" class="library-results empty">Search website books to compare candidates.</div>
+          <div id="library-results" class="library-results empty" data-i18n="libraryEmpty">搜索网站图书以比较候选项。</div>
         </section>
 
         <section class="answer-grid">
           <article class="answer-panel">
-            <h2>回答</h2>
-            <div id="evidence-quality" class="evidence empty">Evidence quality: -</div>
-            <div id="answer" class="answer empty">尚未提问。</div>
+            <h2 data-i18n="answerTitle">本地上下文</h2>
+            <div id="evidence-quality" class="evidence empty" data-i18n="evidenceEmpty">证据质量：-</div>
+            <div id="answer" class="answer empty" data-i18n="answerEmpty">尚未检索。</div>
           </article>
 
           <article class="citation-panel">
-            <h2>引用片段</h2>
-            <div id="citations" class="citations empty">输入问题后显示匹配片段。</div>
+            <h2 data-i18n="citationsTitle">引用片段</h2>
+            <div id="citations" class="citations empty" data-i18n="citationsEmpty">检索后显示匹配片段。</div>
+          </article>
+
+          <article class="sessions-panel">
+            <h2 data-i18n="sessionsTitle">学习工作区</h2>
+            <div id="sessions" class="sessions empty" data-i18n="sessionsEmpty">还没有会话、笔记或实验。</div>
           </article>
         </section>
       </main>

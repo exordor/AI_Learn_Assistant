@@ -9,10 +9,10 @@ Use only a user-authorized exported book package:
 - `chapters/*.md`
 - `assets/`
 
-Do not send the whole package to a model. Send selected chunks with source
-metadata.
+Do not send the whole package to a model. Retrieve selected chunks with local
+tools and cite chunk IDs for book-derived claims.
 
-## Codex Session Template
+## Codex MCP Session Template
 
 ```text
 Use the multi-agent-book-learning skill.
@@ -24,102 +24,56 @@ Learning target:
 <one narrow topic or question>
 
 Rules:
-- Retrieve selected chunks first.
-- Keep book-derived claims book-first and cite chunks.
+- Call AI_Learn_Assistant MCP tools before making book-derived claims.
+- Use book_info, search_chunks, get_chunk/get_chapter, and assess_evidence.
+- Keep book-derived claims book-first and cite chunk IDs.
 - Mark model knowledge as Supplemental.
-- If creating a coding exercise, use test-first implementation.
+- If creating a coding exercise, create a lab under labs/ and use test-first implementation.
 ```
 
 ## CLI Command Library
 
 ```bash
-# Serve the local Web App. Legacy form still works without "serve".
+# Start the MCP server that Codex can call.
+npm run mcp -- --book <exported-book-dir> --studies-dir studies
+
+# Serve the local dashboard. Legacy form still works without "serve".
 npm run learn -- serve --book <exported-book-dir> --port 5179
 npm run learn -- --book <exported-book-dir> --port 5179
 
-# Search selected chunks.
+# Search selected chunks locally.
 npm run learn -- search --book <exported-book-dir> --query "agent tool use" --limit 6
 npm --silent run learn -- search --book <exported-book-dir> --query "agent tool use" --json
 curl "http://127.0.0.1:5179/api/chunks?query=<query>"
 
-# Build or run a Claude Code handoff.
-npm run learn -- handoff --book <exported-book-dir> --question "How do tools work?" --goal "Understand tool use" --dry-run
-npm run learn -- handoff --book <exported-book-dir> --question "How do tools work?" --json
+# Create local Codex context and study workspace files.
+npm run learn -- context --book <exported-book-dir> --query "agent tool use" --goal "Understand tool use"
+npm run learn -- session --book <exported-book-dir> --title "Tool study" --goal "Understand tool use"
+npm run learn -- lab --book <exported-book-dir> --title "Tool lab" --session-id <session-id>
+npm run learn -- note --book <exported-book-dir> --title "Tool note" --body "..." --chunk-id <chunk-id>
+npm run learn -- sessions --book <exported-book-dir> --json
 
-# Generate practice and review prompts.
-npm run learn -- practice --book <exported-book-dir> --topic "tool use" --dry-run
-npm run learn -- review --book <exported-book-dir> --question "Review my tool-use answer" --attempt-file attempt.md --dry-run
-
-# Codex can consume the generated context manually.
-codex exec "Use the multi-agent-book-learning skill with the selected chunks and produce the final synthesis."
+# Legacy compatibility: these now create local context only.
+npm run learn -- handoff --book <exported-book-dir> --question "How do tools work?"
+npm run learn -- practice --book <exported-book-dir> --topic "tool use"
+npm run learn -- review --book <exported-book-dir> --question "Review my tool-use answer" --attempt-file attempt.md
 ```
-
-## Claude Code Handoff Packet
-
-```text
-You are the second learning coach in a multi-agent programming book study
-session.
-
-Model policy:
-- Use glm-5v-turbo when your Claude Code environment requires an explicit model.
-
-Goal:
-<learning target>
-
-Question:
-<user question>
-
-Book context:
-[C1] chapter="<title>"; chapter_index=<n>; chunk_index=<n>
-<short selected chunk text>
-
-[C2] chapter="<title>"; chapter_index=<n>; chunk_index=<n>
-<short selected chunk text>
-
-Tasks:
-1. Explain the topic using only the provided book context for book-derived
-   claims, and cite those claims with [C#].
-2. Identify likely misconceptions or missing prerequisites.
-3. Propose one focused practice task with learning objective, task prompt,
-   constraints, expected output, acceptance checks, and review rubric.
-4. Give review criteria for the practice task.
-5. Put any general programming knowledge under "Supplemental".
-
-Output format:
-- Book-grounded explanation
-- Misconceptions
-- Practice task
-- Review criteria
-- Supplemental
-```
-
-Manual command template:
-
-```bash
-claude -p --model glm-5v-turbo --output-format json <<'PROMPT'
-<paste the Claude Code handoff packet>
-PROMPT
-```
-
-If the installed Claude Code CLI does not accept `--model`, keep the same prompt
-and use the user's configured model environment instead.
 
 ## Codex Final Synthesis Template
 
 ```text
 Combine:
 - User question
-- Selected chunk citations
-- Local learning server results
-- Claude Code feedback
+- Selected chunk citations from AI_Learn_Assistant
+- Evidence quality from assess_evidence
+- Any user/Codex-authored notes or lab files
 
 Final answer:
 ## Book-grounded answer
-Use citations like [C1] for every book-derived claim.
+Use citations like [C1] or stable chunk IDs for every book-derived claim.
 
-## Practice task
-One small exercise. Include expected files or commands only when the user asks
-to implement it.
+## Practice or lab
+One small exercise when useful. Put files under labs/.
 
 ## Review
 List checks the learner can use to decide whether they understood the topic.
@@ -127,3 +81,9 @@ List checks the learner can use to decide whether they understood the topic.
 ## Supplemental
 Clearly label anything not supported by selected chunks.
 ```
+
+## Optional Legacy Handoff
+
+Claude Code is not the default runner. If the user explicitly asks for an
+external second pass, provide only a small handoff packet made from selected
+chunks, never the whole book package, and keep citations intact.

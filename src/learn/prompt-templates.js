@@ -1,3 +1,5 @@
+// Legacy optional prompt helpers retained for compatibility. They are not used
+// by the default Codex/MCP learning flow.
 export function buildLearningPrompt({ mode, book, query, question, goal, topic, citations, evidence, attemptText }) {
   const context = citations.map(formatCitation).join("\n\n") || "No selected chunks.";
   const label = modeLabel(mode);

@@ -83,6 +83,7 @@ function normalizeChunk(chunk, fallbackIndex) {
   }
   return {
     ...chunk,
+    id: chunk.id || `chunk:${fallbackIndex}`,
     chapter_index: Number.isInteger(chunk.chapter_index) ? chunk.chapter_index : null,
     chunk_index: Number.isInteger(chunk.chunk_index) ? chunk.chunk_index : fallbackIndex,
     chapter_id: chunk.chapter_id || "",

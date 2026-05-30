@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -15,7 +15,7 @@ test("parses legacy learn arguments as serve command", () => {
   assert.equal(parsed.options.exportDir, "~/Books");
 });
 
-test("search command returns JSON-ready citations and markdown output", async () => {
+test("search command returns JSON-ready citations and evidence", async () => {
   const dir = await makeBookPackage();
   try {
     const parsed = parseLearnArgs(["search", "--book", dir, "--query", "agent tool use", "--limit", "2", "--json"]);
@@ -32,98 +32,98 @@ test("search command returns JSON-ready citations and markdown output", async ()
   }
 });
 
-test("handoff dry-run builds Claude command and selected-chunk prompt only", async () => {
+test("context command writes local Codex session files without agent commands", async () => {
   const dir = await makeBookPackage();
+  const studiesDir = await mkdtemp(join(tmpdir(), "learn-context-studies-"));
   try {
-    const parsed = parseLearnArgs([
-      "handoff",
-      "--book",
-      dir,
-      "--question",
-      "How do agent tools work?",
-      "--goal",
-      "Understand tool use",
-      "--query",
-      "agent tool use",
-      "--dry-run"
-    ]);
-    const result = await runLearnCommand(parsed);
-
-    assert.equal(result.agent_output, null);
-    assert.deepEqual(result.agent_command.slice(0, 5), ["claude", "-p", "--model", "glm-5v-turbo", "--output-format"]);
-    assert.match(result.prompt, /\[C1\]/);
-    assert.match(result.prompt, /Tool Use/);
-    assert.doesNotMatch(result.prompt, /unrelated deployment text/);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("practice dry-run includes the full practice contract", async () => {
-  const dir = await makeBookPackage();
-  try {
-    const result = await runLearnCommand(
-      parseLearnArgs(["practice", "--book", dir, "--topic", "tool use", "--dry-run"])
-    );
-
-    assert.match(result.prompt, /Learning objective/);
-    assert.match(result.prompt, /Task prompt/);
-    assert.match(result.prompt, /Constraints/);
-    assert.match(result.prompt, /Expected output/);
-    assert.match(result.prompt, /Acceptance checks/);
-    assert.match(result.prompt, /Review rubric/);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("review dry-run reads attempt file and includes review rubric", async () => {
-  const dir = await makeBookPackage();
-  try {
-    const attemptPath = join(dir, "attempt.md");
-    await writeFile(attemptPath, "I would bind the tool and validate its output.", "utf8");
-
     const result = await runLearnCommand(
       parseLearnArgs([
-        "review",
+        "context",
         "--book",
         dir,
-        "--question",
-        "Review my tool-use answer",
-        "--attempt-file",
-        attemptPath,
-        "--dry-run"
+        "--studies-dir",
+        studiesDir,
+        "--query",
+        "agent tool use",
+        "--goal",
+        "Understand tool use"
       ])
     );
 
-    assert.match(result.prompt, /I would bind the tool/);
-    assert.match(result.prompt, /Review rubric/);
+    assert.equal(result.command, "context");
+    assert.equal(result.session.evidence_quality.quality, "strong");
+    assert.equal(result.agent_command, undefined);
+    assert.match(await readFile(result.session.paths.context_markdown, "utf8"), /\[C1\]/);
+    assert.match(await readFile(result.workspace.agentsPath, "utf8"), /Codex is the learner/);
   } finally {
     await rm(dir, { recursive: true, force: true });
+    await rm(studiesDir, { recursive: true, force: true });
   }
 });
 
-test("handoff can run Claude through an injected runner", async () => {
+test("legacy handoff now creates local context and does not run Claude Code", async () => {
   const dir = await makeBookPackage();
+  const studiesDir = await mkdtemp(join(tmpdir(), "learn-legacy-studies-"));
   try {
     const result = await runLearnCommand(
-      parseLearnArgs(["handoff", "--book", dir, "--question", "tool?", "--dry-run"]),
-      {
-        agentRunner: async () => "unused"
-      }
+      parseLearnArgs([
+        "handoff",
+        "--book",
+        dir,
+        "--studies-dir",
+        studiesDir,
+        "--question",
+        "How do agent tools work?",
+        "--goal",
+        "Understand tool use"
+      ])
     );
-    assert.equal(result.agent_output, null);
 
-    const runResult = await runLearnCommand(
-      parseLearnArgs(["handoff", "--book", dir, "--question", "tool?"]),
-      {
-        agentRunner: async ({ prompt, command }) => `ran ${command[0]} with ${prompt.includes("[C1]")}`
-      }
-    );
-
-    assert.equal(runResult.agent_output, "ran claude with true");
+    assert.equal(result.legacy, true);
+    assert.match(result.warnings[0], /does not run Claude Code/);
+    assert.equal(result.agent_command, undefined);
+    assert.equal(result.agent_output, undefined);
   } finally {
     await rm(dir, { recursive: true, force: true });
+    await rm(studiesDir, { recursive: true, force: true });
+  }
+});
+
+test("lab, note, and sessions commands persist local workspace records", async () => {
+  const dir = await makeBookPackage();
+  const studiesDir = await mkdtemp(join(tmpdir(), "learn-records-studies-"));
+  try {
+    const session = await runLearnCommand(
+      parseLearnArgs(["session", "--book", dir, "--studies-dir", studiesDir, "--title", "Tool study"])
+    );
+    const lab = await runLearnCommand(
+      parseLearnArgs(["lab", "--book", dir, "--studies-dir", studiesDir, "--title", "Tool lab", "--session-id", session.session.id])
+    );
+    const note = await runLearnCommand(
+      parseLearnArgs([
+        "note",
+        "--book",
+        dir,
+        "--studies-dir",
+        studiesDir,
+        "--title",
+        "Tool note",
+        "--body",
+        "Codex-authored note citing chunk:0.",
+        "--chunk-id",
+        "chunk:0"
+      ])
+    );
+    const list = await runLearnCommand(parseLearnArgs(["sessions", "--book", dir, "--studies-dir", studiesDir]));
+
+    assert.match(lab.lab.paths.dir, /labs/);
+    assert.match(note.note.paths.markdown, /notes/);
+    assert.equal(list.sessions.length, 1);
+    assert.equal(list.notes.length, 1);
+    assert.equal(list.labs.length, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(studiesDir, { recursive: true, force: true });
   }
 });
 
@@ -149,5 +149,6 @@ async function makeBookPackage() {
     ].join("\n"),
     "utf8"
   );
+  await writeFile(join(dir, "chapters", "000-tools.md"), "# Tool Use\n\nagent tool use", "utf8");
   return dir;
 }

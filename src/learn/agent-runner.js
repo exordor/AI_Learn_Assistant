@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 
+// Legacy optional helper. The default learning flow does not call Claude Code;
+// Codex should use MCP tools and reason over returned chunks itself.
 export function buildClaudeCommand({ model = "glm-5v-turbo" } = {}) {
   return ["claude", "-p", "--model", model, "--output-format", "json"];
 }

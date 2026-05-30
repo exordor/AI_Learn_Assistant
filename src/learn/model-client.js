@@ -1,6 +1,8 @@
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_CHAT_MODEL = "glm-5v-turbo";
 
+// Legacy optional model client. The default exporter, MCP server, CLI, and
+// dashboard do not require or initiate model calls.
 export function createModelConfig({ env = process.env } = {}) {
   const apiKey = env.AI_API_KEY || "";
   if (!apiKey.trim()) {

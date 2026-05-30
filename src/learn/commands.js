@@ -2,18 +2,14 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { resolveDefaultBookDir, resolveExportDir } from "../export-storage.js";
-import { buildClaudeCommand, runClaudeCode } from "./agent-runner.js";
-import { assessEvidence } from "./evidence.js";
-import { loadBookPackage } from "./book-package.js";
-import { buildLearningPrompt } from "./prompt-templates.js";
-import { searchChunks } from "./search.js";
+import { createLearningContext } from "./context-tools.js";
 
 export const DEFAULT_BOOK_DIR = resolveDefaultBookDir(resolveExportDir());
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 5179;
-export const DEFAULT_MODEL = "glm-5v-turbo";
 
-const COMMANDS = new Set(["serve", "search", "handoff", "practice", "review"]);
+const COMMANDS = new Set(["serve", "search", "context", "session", "lab", "note", "sessions", "handoff", "practice", "review"]);
+const LEGACY_CONTEXT_COMMANDS = new Set(["handoff", "practice", "review"]);
 
 export function parseLearnArgs(args) {
   const [first, ...rest] = args;
@@ -25,113 +21,90 @@ export function parseLearnArgs(args) {
   };
 }
 
-export async function runLearnCommand(parsed, { agentRunner = runClaudeCode } = {}) {
+export async function runLearnCommand(parsed) {
   if (parsed.command === "serve") {
     throw new Error("serve command is handled by src/learn/cli.js");
   }
 
   const options = parsed.options;
-  const bookPackage = await loadBookPackage(options.book || DEFAULT_BOOK_DIR);
-  const query = resolveQuery(parsed.command, options);
-  const limit = options.limit || 6;
-  const citations = searchChunks(bookPackage.chunks, query, { limit });
-  const promptCitations = selectPromptCitations(citations);
-  const evidence = assessEvidence({ query, citations: promptCitations });
-  const base = {
-    command: parsed.command,
-    book: {
-      identifier: bookPackage.book.identifier,
-      title: bookPackage.book.title,
-      dir: bookPackage.bookDir
-    },
-    query,
-    evidence_quality: evidence,
-    citations: parsed.command === "search" ? citations : promptCitations,
-    prompt: "",
-    agent_command: null,
-    agent_output: null,
-    warnings: []
-  };
+  const context = await createLearningContext({
+    bookDir: options.book,
+    exportDir: options.exportDir,
+    studiesDir: options.studiesDir,
+    migrate: false
+  });
 
   if (parsed.command === "search") {
-    return base;
+    const query = requireOption(options.query, "--query is required for search");
+    return {
+      command: "search",
+      ...context.searchChunks({ query, limit: options.limit || 8 })
+    };
   }
 
-  const attemptText = parsed.command === "review" ? await readAttemptFile(options.attemptFile) : "";
-  const prompt = buildLearningPrompt({
-    mode: parsed.command,
-    book: bookPackage.book,
-    query,
-    question: options.question,
-    goal: options.goal,
-    topic: options.topic,
-    citations: promptCitations,
-    evidence,
-    attemptText
-  });
-  const command = buildClaudeCommand({ model: options.model || DEFAULT_MODEL });
-  const result = {
-    ...base,
-    prompt,
-    agent_command: command
+  if (parsed.command === "sessions") {
+    return {
+      command: "sessions",
+      ...(await context.listSessions())
+    };
+  }
+
+  if (parsed.command === "lab") {
+    return {
+      command: "lab",
+      ...(await context.createLabWorkspace({
+        title: options.title || options.goal || "Lab workspace",
+        session_id: options.sessionId || "",
+        description: options.description || options.goal || ""
+      }))
+    };
+  }
+
+  if (parsed.command === "note") {
+    const body = options.body || (options.noteFile ? await readFile(resolve(options.noteFile), "utf8") : "");
+    return {
+      command: "note",
+      ...(await context.recordLearningNote({
+        title: options.title || "Learning note",
+        body,
+        session_id: options.sessionId || "",
+        chunk_ids: options.chunkIds
+      }))
+    };
+  }
+
+  const query = resolveContextQuery(parsed.command, options);
+  const legacy = LEGACY_CONTEXT_COMMANDS.has(parsed.command);
+  return {
+    command: legacy ? parsed.command : "context",
+    legacy,
+    warnings: legacy
+      ? [`${parsed.command} is legacy compatibility. It now writes a local Codex context/session file and does not run Claude Code or any external model.`]
+      : [],
+    ...(await context.createStudySession({
+      title: options.title || titleForContextCommand(parsed.command, query),
+      goal: options.goal || "",
+      query,
+      limit: options.limit || 6,
+      chunk_ids: options.chunkIds
+    }))
   };
-
-  if (options.dryRun) {
-    return result;
-  }
-
-  try {
-    result.agent_output = await agentRunner({ prompt, command });
-  } catch (error) {
-    result.warnings.push(error.message);
-  }
-  return result;
 }
 
 export function formatLearnResult(result, { json = false } = {}) {
   if (json) return `${JSON.stringify(result, null, 2)}\n`;
 
-  const lines = [
-    `# ${titleForCommand(result.command)}`,
-    "",
-    `Book: ${result.book.title || result.book.identifier}`,
-    `Query: ${result.query}`,
-    `Evidence quality: ${result.evidence_quality.quality} (${Math.round(result.evidence_quality.coverage * 100)}% token coverage)`,
-    ""
-  ];
-
-  if (result.citations.length) {
-    lines.push("## Selected Chunks", "");
-    for (const citation of result.citations) {
-      lines.push(
-        `### [${citation.citation_id}] ${citation.chapter_title || citation.chapter_id}`,
-        `chapter_index=${citation.chapter_index}; chunk_index=${citation.chunk_index}; score=${citation.score}`,
-        "",
-        citation.preview || citation.text,
-        ""
-      );
-    }
-  } else {
-    lines.push("No selected chunks.", "");
-  }
-
-  if (result.agent_command) {
-    lines.push("## Claude Command", "", "```bash", shellQuote(result.agent_command), "```", "");
-  }
-  if (result.prompt) {
-    lines.push("## Prompt", "", "```text", result.prompt, "```", "");
-  }
-  if (result.agent_output) {
-    lines.push("## Agent Output", "", result.agent_output, "");
-  }
-  if (result.warnings.length) {
-    lines.push("## Warnings", "", ...result.warnings.map((warning) => `- ${warning}`), "");
-  }
-  return `${lines.join("\n")}\n`;
+  if (result.command === "search") return formatSearchResult(result);
+  if (result.command === "sessions") return formatSessionsResult(result);
+  if (result.command === "lab") return formatLabResult(result);
+  if (result.command === "note") return formatNoteResult(result);
+  return formatContextResult(result);
 }
 
 function parseOptions(args) {
-  const options = {};
+  const options = {
+    chunkIds: []
+  };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === "--json") {
@@ -142,6 +115,8 @@ function parseOptions(args) {
       options.book = args[++index];
     } else if (arg === "--export-dir") {
       options.exportDir = args[++index];
+    } else if (arg === "--studies-dir") {
+      options.studiesDir = args[++index];
     } else if (arg === "--host") {
       options.host = args[++index];
     } else if (arg === "--port") {
@@ -156,10 +131,20 @@ function parseOptions(args) {
       options.goal = args[++index];
     } else if (arg === "--topic") {
       options.topic = args[++index];
+    } else if (arg === "--title") {
+      options.title = args[++index];
+    } else if (arg === "--session-id") {
+      options.sessionId = args[++index];
+    } else if (arg === "--description") {
+      options.description = args[++index];
+    } else if (arg === "--body") {
+      options.body = args[++index];
+    } else if (arg === "--note-file" || arg === "--attempt-file") {
+      options.noteFile = args[++index];
+    } else if (arg === "--chunk-id") {
+      options.chunkIds.push(args[++index]);
     } else if (arg === "--model") {
-      options.model = args[++index];
-    } else if (arg === "--attempt-file") {
-      options.attemptFile = args[++index];
+      options.legacyModel = args[++index];
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else {
@@ -167,6 +152,102 @@ function parseOptions(args) {
     }
   }
   return options;
+}
+
+function formatSearchResult(result) {
+  const lines = [
+    "# Learning Chunk Search",
+    "",
+    `Query: ${result.query}`,
+    `Evidence quality: ${result.evidence_quality.quality} (${Math.round(result.evidence_quality.coverage * 100)}% token coverage)`,
+    ""
+  ];
+  appendCitations(lines, result.citations || result.results || []);
+  return `${lines.join("\n")}\n`;
+}
+
+function formatContextResult(result) {
+  const session = result.session;
+  const lines = [
+    `# ${result.legacy ? "Legacy Local Context" : "Codex Local Context"}`,
+    "",
+    `Session: ${session.id}`,
+    `Book: ${session.book.title || session.book.identifier}`,
+    `Context file: ${session.paths.context_markdown}`,
+    `Session file: ${session.paths.session_json}`,
+    `Workspace: ${result.workspace.dir}`,
+    ""
+  ];
+  if (session.evidence_quality) {
+    lines.push(
+      `Evidence quality: ${session.evidence_quality.quality} (${Math.round(session.evidence_quality.coverage * 100)}% token coverage)`,
+      ""
+    );
+  }
+  appendCitations(lines, session.citations || []);
+  appendWarnings(lines, result.warnings || []);
+  return `${lines.join("\n")}\n`;
+}
+
+function formatLabResult(result) {
+  return [
+    "# Lab Workspace",
+    "",
+    `Lab: ${result.lab.id}`,
+    `Path: ${result.lab.paths.dir}`,
+    `README: ${result.lab.paths.readme}`,
+    ""
+  ].join("\n");
+}
+
+function formatNoteResult(result) {
+  return [
+    "# Learning Note",
+    "",
+    `Note: ${result.note.id}`,
+    `Markdown: ${result.note.paths.markdown}`,
+    `JSON: ${result.note.paths.note_json}`,
+    ""
+  ].join("\n");
+}
+
+function formatSessionsResult(result) {
+  const lines = [
+    "# Study Workspace",
+    "",
+    `Workspace: ${result.workspace.dir}`,
+    `Sessions: ${result.sessions.length}`,
+    `Notes: ${result.notes.length}`,
+    `Labs: ${result.labs.length}`,
+    ""
+  ];
+  for (const session of result.sessions) {
+    lines.push(`- ${session.id}: ${session.title}`);
+  }
+  if (result.sessions.length) lines.push("");
+  return `${lines.join("\n")}\n`;
+}
+
+function appendCitations(lines, citations) {
+  if (!citations.length) {
+    lines.push("No selected chunks.", "");
+    return;
+  }
+  lines.push("## Selected Chunks", "");
+  for (const citation of citations) {
+    lines.push(
+      `### [${citation.citation_id}] ${citation.chapter_title || citation.chapter_id}`,
+      `id=${citation.id}; chapter_index=${formatIndex(citation.chapter_index)}; chunk_index=${formatIndex(citation.chunk_index)}; score=${formatIndex(citation.score)}`,
+      "",
+      citation.preview || citation.text,
+      ""
+    );
+  }
+}
+
+function appendWarnings(lines, warnings) {
+  if (!warnings.length) return;
+  lines.push("## Warnings", "", ...warnings.map((warning) => `- ${warning}`), "");
 }
 
 function parsePositiveInteger(value, name) {
@@ -177,37 +258,27 @@ function parsePositiveInteger(value, name) {
   return parsed;
 }
 
-function resolveQuery(command, options) {
+function resolveContextQuery(command, options) {
   if (options.query) return options.query;
-  if (command === "practice") {
-    if (!options.topic) throw new Error("--topic is required for practice");
-    return options.topic;
-  }
-  if (command === "review") {
-    if (!options.question) throw new Error("--question is required for review");
-    return options.question;
-  }
-  if (!options.question) throw new Error("--question is required");
-  return options.question;
+  if (command === "practice") return requireOption(options.topic, "--topic is required for practice");
+  if (command === "review") return requireOption(options.question, "--question is required for review");
+  if (command === "session") return options.question || options.topic || options.goal || "";
+  return requireOption(options.question || options.topic, "--query or --question is required");
 }
 
-function selectPromptCitations(citations) {
-  const textMatched = citations.filter((citation) => Object.keys(citation.text_matches || {}).length > 0);
-  return textMatched.length ? textMatched : citations;
+function titleForContextCommand(command, query) {
+  if (command === "practice") return `Practice context: ${query}`;
+  if (command === "review") return `Review context: ${query}`;
+  if (command === "handoff") return `Legacy handoff context: ${query}`;
+  return query ? `Study context: ${query}` : "Study session";
 }
 
-async function readAttemptFile(attemptFile) {
-  if (!attemptFile) throw new Error("--attempt-file is required for review");
-  return readFile(resolve(attemptFile), "utf8");
+function requireOption(value, message) {
+  const text = String(value || "").trim();
+  if (!text) throw new Error(message);
+  return text;
 }
 
-function titleForCommand(command) {
-  if (command === "search") return "Learning Chunk Search";
-  if (command === "practice") return "Learning Practice Handoff";
-  if (command === "review") return "Learning Review Handoff";
-  return "Learning Handoff";
-}
-
-function shellQuote(command) {
-  return command.map((part) => /^[a-zA-Z0-9_./:-]+$/.test(part) ? part : JSON.stringify(part)).join(" ");
+function formatIndex(value) {
+  return Number.isInteger(value) ? value : value ?? "-";
 }

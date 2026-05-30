@@ -8,8 +8,8 @@ import { exportBook } from "../exporter.js";
 import { migrateLegacyExports, resolveDefaultBookDir, resolveExportDir } from "../export-storage.js";
 import { askLearningQuestion } from "./engine.js";
 import { loadBookPackage } from "./book-package.js";
+import { createLearningContextFromPackage } from "./context-tools.js";
 import { createModelConfig, OpenAICompatibleChatClient } from "./model-client.js";
-import { searchChunks } from "./search.js";
 import { parseLibraryArgs, runLibraryCommand } from "../library/commands.js";
 
 const PUBLIC_DIR = fileURLToPath(new URL("../../public/learn/", import.meta.url));
@@ -33,6 +33,8 @@ export async function createLearningServer({
   bookDir,
   exportDir,
   legacyExportDir = "exports",
+  studiesDir = "studies",
+  enableLegacyAsk = false,
   chatClient,
   env = process.env,
   fetchImpl = globalThis.fetch,
@@ -46,28 +48,83 @@ export async function createLearningServer({
   const initialBookDir = bookDir || resolveDefaultBookDir(resolvedExportDir);
 
   let activeBookPackage = await loadBookPackage(initialBookDir);
+  const learningContext = createLearningContextFromPackage({
+    bookPackage: activeBookPackage,
+    exportDir: resolvedExportDir,
+    migration,
+    studiesDir
+  });
   let exportInProgress = false;
+  const legacyAskEnabled = enableLegacyAsk || Boolean(chatClient) || truthy(env.AI_LEARN_ENABLE_LEGACY_ASK);
 
   return http.createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://127.0.0.1");
 
       if (request.method === "GET" && url.pathname === "/api/book") {
-        sendJson(response, 200, serializeBookPackage(activeBookPackage, resolvedExportDir, migration));
+        sendJson(response, 200, learningContext.bookInfo());
         return;
       }
 
       if (request.method === "GET" && url.pathname === "/api/chunks") {
         const query = url.searchParams.get("query") || "";
         const limit = parsePositiveInteger(url.searchParams.get("limit"), 8);
-        sendJson(response, 200, {
-          query,
-          results: searchChunks(activeBookPackage.chunks, query, { limit })
-        });
+        sendJson(response, 200, learningContext.searchChunks({ query, limit }));
+        return;
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/chunk") {
+        sendJson(response, 200, learningContext.getChunk({
+          chunk_id: url.searchParams.get("chunk_id") || url.searchParams.get("id") || "",
+          chapter_id: url.searchParams.get("chapter_id") || "",
+          chapter_index: parseOptionalInteger(url.searchParams.get("chapter_index")),
+          chunk_index: parseOptionalInteger(url.searchParams.get("chunk_index"))
+        }));
+        return;
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/chapter") {
+        sendJson(response, 200, await learningContext.getChapter({
+          chapter_id: url.searchParams.get("chapter_id") || url.searchParams.get("id") || "",
+          chapter_index: parseOptionalInteger(url.searchParams.get("chapter_index") || url.searchParams.get("index")),
+          path: url.searchParams.get("path") || ""
+        }));
+        return;
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/evidence") {
+        const body = await readJsonBody(request);
+        sendJson(response, 200, learningContext.assessEvidence(body));
+        return;
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/sessions") {
+        sendJson(response, 200, await learningContext.listSessions());
+        return;
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/sessions") {
+        const body = await readJsonBody(request);
+        sendJson(response, 200, await learningContext.createStudySession(body));
+        return;
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/labs") {
+        const body = await readJsonBody(request);
+        sendJson(response, 200, await learningContext.createLabWorkspace(body));
+        return;
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/notes") {
+        const body = await readJsonBody(request);
+        sendJson(response, 200, await learningContext.recordLearningNote(body));
         return;
       }
 
       if (request.method === "POST" && url.pathname === "/api/ask") {
+        if (!legacyAskEnabled) {
+          throw withStatus(new Error("Legacy /api/ask is disabled. Use /api/chunks, /api/evidence, or the MCP tools and let Codex answer from retrieved evidence."), 410);
+        }
         const body = await readJsonBody(request);
         const question = body.question;
         const activeChatClient =
@@ -129,6 +186,7 @@ export async function createLearningServer({
             resume: true
           });
           activeBookPackage = await loadBookPackage(exportResult.exportDir);
+          learningContext.setBookPackage(activeBookPackage);
           sendJson(response, 200, {
             exportDir: exportResult.exportDir,
             manifestPath: exportResult.manifestPath,
@@ -136,7 +194,7 @@ export async function createLearningServer({
             chunkCount: exportResult.chunkCount,
             loadedBook: activeBookPackage.book,
             summary: activeBookPackage.summary,
-            storage: buildStorage(activeBookPackage, resolvedExportDir, migration)
+            storage: learningContext.bookInfo().storage
           });
         } finally {
           exportInProgress = false;
@@ -166,36 +224,6 @@ export async function createLearningServer({
       });
     }
   });
-}
-
-function serializeBookPackage(bookPackage, exportDir, migration) {
-  return {
-    book: bookPackage.book,
-    summary: bookPackage.summary,
-    storage: buildStorage(bookPackage, exportDir, migration),
-    outputs: bookPackage.manifest.outputs || {},
-    chapters: bookPackage.chapters.map((chapter) => ({
-      index: chapter.index,
-      id: chapter.id,
-      title: chapter.title,
-      path: chapter.path,
-      url: chapter.url
-    }))
-  };
-}
-
-function buildStorage(bookPackage, exportDir, migration) {
-  return {
-    bookDir: bookPackage.bookDir,
-    exportDir,
-    migration: {
-      sourceDir: migration.sourceDir,
-      targetDir: migration.targetDir,
-      copied: migration.copied,
-      skipped: migration.skipped,
-      warnings: migration.warnings
-    }
-  };
 }
 
 function validateExportUrl(value) {
@@ -253,6 +281,12 @@ function parsePositiveInteger(value, fallback) {
   const parsed = Number.parseInt(value, 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
   return parsed;
+}
+
+function parseOptionalInteger(value) {
+  if (value === null || value === undefined || value === "") return undefined;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) ? parsed : undefined;
 }
 
 async function servePublicFile(request, response, pathname) {

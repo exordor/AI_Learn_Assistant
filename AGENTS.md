@@ -109,31 +109,43 @@ Allowed learning-layer inputs:
 Allowed learning-layer behavior:
 
 - Load a single exported book package.
+- Expose local MCP tools that Codex can call for retrieval, source lookup,
+  evidence assessment, and study-workspace persistence.
 - Run local keyword retrieval over `chunks.jsonl`.
-- Send selected chunks, not the full book, to an OpenAI-compatible chat model
-  when the user asks a question.
-- Answer with a book-first policy: book-derived claims need chunk citations, and
-  general model knowledge must be labeled as supplemental.
-- Serve a local Web App and JSON API for learning workflows.
+- Return selected chunks and evidence quality to Codex. Codex is responsible for
+  reasoning, answering, coding, testing, and citing chunk IDs.
+- Create local study sessions, notes, and lab workspaces under
+  `studies/<book-id>/`.
+- Serve a local dashboard and JSON API for package metadata, search results,
+  evidence quality, citations, sessions, notes, and labs.
 
 Disallowed learning-layer behavior:
 
 - Do not read or inspect the website source code.
 - Do not use the learning layer to export additional website content.
+- Do not require an OpenAI API key for AI_Learn_Assistant.
+- Do not make external model calls in the default learning flow.
 - Do not transmit private exported content to a model unless the user has
-  configured the model credentials and initiated the learning request.
+  explicitly enabled a legacy/optional model path and initiated the request.
 
 Learning command:
 
 ```bash
+npm run mcp -- --book <book-dir> --studies-dir studies
 npm run learn -- --book <book-dir> --export-dir ~/Documents/AI_Learn_Assistant/exports --port 5179
+npm run learn -- context --book <book-dir> --query "agent tool use"
 ```
+
+When a study workspace is created, AI_Learn_Assistant writes
+`studies/<book-id>/AGENTS.md`. That file instructs Codex to call learning tools
+before making book-derived claims, cite chunk IDs, write labs under `labs/`, and
+keep exported package files read-only.
 
 Repository skill drafts:
 
-- `skills/multi-agent-book-learning` contains the local Codex + Claude Code
-  learning skill draft for book-grounded Q&A, practice tasks, and review over
-  exported packages.
+- `skills/multi-agent-book-learning` contains the local Codex learning skill
+  draft for using AI_Learn_Assistant MCP tools over exported packages. Claude
+  Code references are legacy/optional only.
 
 ## Library Discovery Layer
 

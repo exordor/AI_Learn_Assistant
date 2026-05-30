@@ -21,7 +21,7 @@ async function main() {
   const host = options.host || DEFAULT_HOST;
   const port = options.port || DEFAULT_PORT;
 
-  const server = await createLearningServer({ bookDir, exportDir });
+  const server = await createLearningServer({ bookDir, exportDir, studiesDir: options.studiesDir });
   await new Promise((resolveListen) => server.listen(port, host, resolveListen));
 
   const address = server.address();
@@ -29,6 +29,7 @@ async function main() {
   console.log(`Learning assistant running at http://${host}:${actualPort}`);
   console.log(`Book package: ${bookDir}`);
   console.log(`Export root: ${exportDir}`);
+  console.log(`Study workspace: ${options.studiesDir || "studies"}`);
 
   const close = async () => {
     await new Promise((resolveClose) => server.close(resolveClose));
@@ -43,16 +44,22 @@ function printHelp() {
   npm run learn -- --book <book-dir> --port 5179
   npm run learn -- serve --book <book-dir> --export-dir ~/Documents/AI_Learn_Assistant/exports --port 5179
   npm run learn -- search --book <book-dir> --query "agent tool use" [--limit 6] [--json]
-  npm run learn -- handoff --book <book-dir> --question "..." [--goal "..."] [--dry-run] [--json]
-  npm run learn -- practice --book <book-dir> --topic "..." [--dry-run] [--json]
-  npm run learn -- review --book <book-dir> --question "..." --attempt-file attempt.md [--dry-run] [--json]
+  npm run learn -- context --book <book-dir> --query "agent tool use" [--goal "..."] [--json]
+  npm run learn -- session --book <book-dir> --title "..." [--goal "..."] [--json]
+  npm run learn -- lab --book <book-dir> --title "..." [--session-id "..."] [--json]
+  npm run learn -- note --book <book-dir> --title "..." --body "..." [--chunk-id "..."] [--json]
+  npm run learn -- sessions --book <book-dir> [--json]
 
 Options:
   --book <dir>   Exported book package directory
   --export-dir <dir>  Export root for one-click exports, default ~/Documents/AI_Learn_Assistant/exports
+  --studies-dir <dir>  Local study workspace root, default studies
   --port <port>  Local server port, default ${DEFAULT_PORT}
   --host <host>  Bind host, default ${DEFAULT_HOST}
-  --model <name> Claude Code model, default glm-5v-turbo
+
+Legacy compatibility:
+  handoff, practice, and review now only write local Codex context/session files.
+  They do not run Claude Code or any external model.
 
 For parseable JSON through npm, use:
   npm --silent run learn -- search --book <book-dir> --query "agent tool use" --json

@@ -74,10 +74,36 @@ textarea {
   font-size: 13px;
 }
 
+.language-switch {
+  background: #20262d;
+  border: 1px solid #3b4651;
+  border-radius: 8px;
+  display: grid;
+  gap: 4px;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+}
+
+.language-switch button {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #d7dee7;
+  font-size: 12px;
+  min-height: 30px;
+  padding: 0 8px;
+}
+
+.language-switch button.active {
+  background: #e5f4ef;
+  color: #173f39;
+}
+
 .panel,
 .ask-panel,
 .answer-panel,
-.citation-panel {
+.citation-panel,
+.sessions-panel {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -321,7 +347,8 @@ button.secondary {
 }
 
 .answer-panel,
-.citation-panel {
+.citation-panel,
+.sessions-panel {
   min-width: 0;
   overflow: auto;
   padding: 18px;
@@ -367,6 +394,22 @@ button.secondary {
 .citations {
   display: grid;
   gap: 12px;
+}
+
+.sessions {
+  display: grid;
+  gap: 10px;
+}
+
+.workspace-summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.workspace-record {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
 }
 
 .library-results {

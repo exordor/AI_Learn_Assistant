@@ -1,6 +1,6 @@
 ---
 name: multi-agent-book-learning
-description: Use when using Codex and Claude Code to study an exported programming book package through book-grounded Q&A, practice tasks, and review
+description: Use when Codex studies an exported programming book package through AI_Learn_Assistant MCP retrieval, evidence checks, notes, and labs
 ---
 
 # Multi-Agent Book Learning
@@ -8,17 +8,20 @@ description: Use when using Codex and Claude Code to study an exported programmi
 ## Overview
 
 Use this skill to run a local, book-grounded learning session over an exported
-programming book package. Codex manages the local package, retrieval, coding
-practice, and final synthesis. Claude Code provides an independent learning
-coach pass for questions, exercises, critique, and review.
+programming book package. Codex is the learner, reasoning agent, coder, and
+tester. AI_Learn_Assistant is the local tool/context layer: it retrieves source
+chunks, assesses evidence quality, and stores sessions, notes, and labs.
+
+Claude Code is not the default learning runner. Any Claude Code handoff is
+legacy/optional and must be initiated separately by the user.
 
 ## When to Use
 
 - A user wants to learn from an exported book package.
-- A user wants Codex and Claude Code to collaborate on study, practice, or
-  review.
 - The source material is already exported as `manifest.json`, `chunks.jsonl`,
   Markdown chapters, and assets.
+- Codex should answer with book-first citations and optional supplemental
+  knowledge.
 
 Do not use this skill to export new website content, inspect website internals,
 or automate external agents without the user asking for that.
@@ -30,10 +33,24 @@ or automate external agents without the user asking for that.
 - The exporter remains a pure export tool and must not summarize, classify, or
   infer meaning from website content.
 - Use only user-authorized exported book packages.
-- Send selected chunks to models, not the full book package.
-- Book-derived claims must follow a book-first policy and cite chapter/chunk
-  sources.
+- Retrieve selected chunks before making book-derived claims.
+- Book-derived claims must follow a book-first policy and cite chunk IDs.
 - General model knowledge must be marked as supplemental.
+- Keep exported package files read-only.
+
+## MCP Tool Flow
+
+1. Start or use the AI_Learn_Assistant MCP server:
+   `npm run mcp -- --book <exported-book-dir> --studies-dir studies`.
+2. Call `book_info` to confirm the active package.
+3. Call `search_chunks` for the user question or learning target.
+4. Call `get_chunk` or `get_chapter` when more source context is needed.
+5. Call `assess_evidence` before making book-derived claims.
+6. Use `create_study_session`, `create_lab_workspace`,
+   `record_learning_note`, and `list_sessions` to persist local study work.
+
+Do not look for an `answer_question` tool. Codex should reason and answer using
+the returned chunks.
 
 ## Evidence Quality Gate
 
@@ -45,55 +62,34 @@ Label retrieval before answering: `strong / partial / insufficient`.
 - `insufficient`: do not stretch weak chunks; use Supplemental for general
   programming knowledge.
 
-Prefer chunks with body token matches over chunks that only match a chapter title.
-
-## Roles
-
-Codex:
-
-- Load the selected exported package.
-- Retrieve relevant chunks through the learning server or local search module.
-- Prepare a small handoff packet with the user question, learning goal, and
-  selected chunks.
-- Help the user implement coding practice with test-first discipline when the
-  practice touches code.
-- Produce the final answer, exercise, and review summary.
-
-Claude Code:
-
-- Read only the handoff packet provided by Codex or the user.
-- Preserve `[C#]` citations for every book-derived claim.
-- Challenge weak explanations and surface likely misconceptions.
-- Propose one focused practice task and review criteria.
-- Return concise feedback that Codex can merge into the final learning response.
+Prefer chunks with body token matches over chunks that only match a chapter
+title.
 
 ## Learning Loop
 
 1. Choose one narrow learning target.
-2. Retrieve relevant chunks with `/api/chunks?query=...` or the local search
-   module.
-3. Build a handoff packet with chunk citation IDs, chapter titles, chapter
-   indexes, chunk indexes, and short excerpts.
-4. Run Claude Code manually using the template in
-   `references/prompt-templates.md`.
-5. Answer in a book-first structure:
+2. Retrieve relevant chunks with the MCP tools, `/api/chunks?query=...`, or the
+   local `search` command.
+3. Assess evidence quality.
+4. Answer in a book-first structure:
    - `Book-grounded answer`
-   - `Practice task`
+   - `Practice or lab`
    - `Review`
    - `Supplemental`
-6. For coding practice, write or update tests before implementation and run the
-   relevant project checks.
+5. For coding practice, create a lab workspace under `labs/`, write or update
+   tests before implementation, and run the relevant project checks.
+6. Record durable notes with `record_learning_note`.
 
 ## Output Contract
 
 Every learning response should include:
 
-- Book-grounded answer with citations such as `[C1]`.
-- Practice task with learning objective, task prompt, constraints, expected
-  output, acceptance checks, and review rubric.
+- Book-grounded answer with chunk IDs such as `[C1]` or stable chunk IDs.
+- Practice task or lab plan when useful, with learning objective, task prompt,
+  constraints, expected output, acceptance checks, and review rubric.
 - Supplemental section, even when it says no supplemental material was needed.
 
 ## Prompt Templates
 
-Use `references/prompt-templates.md` for Codex and Claude Code prompts. The
-Claude Code templates default to `glm-5v-turbo`.
+Use `references/prompt-templates.md` for Codex MCP session prompts and optional
+legacy handoff templates.

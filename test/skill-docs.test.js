@@ -25,15 +25,16 @@ test("multi-agent book learning skill preserves exporter and source-code boundar
   assert.match(skill, /supplemental/i);
 });
 
-test("prompt templates cover Codex and Claude Code learning handoff", async () => {
+test("prompt templates cover Codex MCP learning flow and optional legacy handoff", async () => {
   const templates = await readFile(TEMPLATES_PATH, "utf8");
 
   assert.match(templates, /manifest\.json/);
   assert.match(templates, /chunks\.jsonl/);
   assert.match(templates, /chapters\/\*\.md/);
   assert.match(templates, /codex/i);
-  assert.match(templates, /claude/i);
-  assert.match(templates, /glm-5v-turbo/);
+  assert.match(templates, /npm run mcp/);
+  assert.match(templates, /search_chunks/);
+  assert.match(templates, /optional legacy/i);
 });
 
 test("skill documents evidence quality, practice contract, and command coverage", async () => {
@@ -45,15 +46,14 @@ test("skill documents evidence quality, practice contract, and command coverage"
   assert.match(skill, /learning objective/i);
   assert.match(skill, /acceptance checks/i);
   assert.match(skill, /review rubric/i);
-  assert.match(skill, /Claude Code.*\[C#\]/s);
+  assert.match(skill, /Codex is the learner/);
+  assert.match(skill, /chunk IDs/);
 
-  for (const command of ["serve", "search", "handoff", "practice", "review"]) {
+  for (const command of ["serve", "search", "context", "session", "lab", "note", "sessions"]) {
     assert.match(templates, new RegExp(`learn -- ${command}`));
   }
-  assert.match(templates, /claude -p/);
-  assert.match(templates, /codex exec/);
+  assert.match(templates, /npm run mcp/);
   assert.match(templates, /curl/);
-  assert.match(templates, /--dry-run/);
   assert.match(templates, /--json/);
 });
 

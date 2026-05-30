@@ -3,3 +3,7 @@ output/
 *.log
 .DS_Store
 node_modules/
+studies/*
+!studies/
+!studies/_template/
+!studies/_template/AGENTS.md

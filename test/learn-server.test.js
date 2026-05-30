@@ -58,6 +58,67 @@ test("serves book summary, chunk search, and mocked ask responses", async () => 
   }
 });
 
+test("disables legacy ask endpoint by default and serves study workspace records", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "learn-server-context-"));
+  try {
+    const bookDir = join(dir, "book");
+    await writeBookPackage(bookDir, {
+      identifier: "book-1",
+      title: "Book One",
+      chunkText: "agent tool context"
+    });
+
+    const server = await createLearningServer({
+      bookDir,
+      exportDir: join(dir, "external-exports"),
+      legacyExportDir: join(dir, "legacy-exports"),
+      studiesDir: join(dir, "studies")
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+
+    try {
+      const ask = await fetchJsonResponse(`http://127.0.0.1:${port}/api/ask`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ question: "tool?" })
+      });
+      assert.equal(ask.status, 410);
+      assert.match(ask.body.error, /Legacy \/api\/ask is disabled/);
+
+      const session = await fetchJson(`http://127.0.0.1:${port}/api/sessions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Tool study", query: "tool", limit: 1 })
+      });
+      assert.match(session.session.paths.context_markdown, /sessions/);
+
+      const lab = await fetchJson(`http://127.0.0.1:${port}/api/labs`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Tool lab", session_id: session.session.id })
+      });
+      assert.match(lab.lab.paths.dir, /labs/);
+
+      const note = await fetchJson(`http://127.0.0.1:${port}/api/notes`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Tool note", body: "Codex-authored note.", session_id: session.session.id })
+      });
+      assert.match(note.note.paths.markdown, /notes/);
+
+      const list = await fetchJson(`http://127.0.0.1:${port}/api/sessions`);
+      assert.equal(list.sessions.length, 1);
+      assert.equal(list.notes.length, 1);
+      assert.equal(list.labs.length, 1);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("serves website library search and recommendation endpoints", async () => {
   const dir = await mkdtemp(join(tmpdir(), "learn-server-library-"));
   try {
